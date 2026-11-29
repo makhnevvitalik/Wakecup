@@ -63,6 +63,8 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
     private let container = NSViewController()
     private var settingsWindow: WakecupPanel?
     private var standaloneShortcutEditor: DisplayShortcutEditor?
+    private var thermalStopWarning: NSAlert?
+    private var standaloneThermalResponse: ((NSApplication.ModalResponse) -> Void)?
     private let model: SessionModel
     private let hosting: MenuHostingController<WakecupOptionsView>
     private let header: MenuHostingController<WakecupHeaderView>
@@ -71,6 +73,8 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
     private var feedbackRegions: [FeedbackRegion] { [actionFeedback, footerFeedback] }
     private var headerHeight: NSLayoutConstraint!
     private var feedbackTimer: Timer?
+    private var hiddenThrough = 0
+    private var loginExpiration: (sequence: Int, timer: Timer)?
     private let reduceMotion: () -> Bool
     private var layoutUpdateScheduled = false
     private var modelObservation: AnyCancellable?
@@ -105,6 +109,11 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
         hosting.sizingOptions = [.preferredContentSize]
         footer = NSHostingController(rootView: SessionSettingsFooter(showHelp: showHelp))
         super.init()
+        footerFeedback.dismiss = { [weak self] sequence in self?.dismissResult(sequence) }
+        hosting.rootView.confirmThermalStopDisabled = { [weak self] complete in
+            guard let self else { complete(nil); return }
+            self.confirmThermalStopDisabled(completion: complete)
+        }
         footer.sizingOptions = []
         panel.title = "Wakecup"
         panel.delegate = self
@@ -184,12 +193,13 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
 
     deinit {
         feedbackTimer?.invalidate()
+        loginExpiration?.timer.invalidate()
         removeMonitors()
         NotificationCenter.default.removeObserver(self)
     }
 
     @MainActor func show(restoringScrollOffset: CGFloat? = nil) {
-        if raiseShortcutEditor() { return }
+        if raiseStandaloneThermalWarning() || raiseShortcutEditor() { return }
         if settingsWindow?.attachedSheet != nil {
             showWindow()
             return
@@ -216,6 +226,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
         updateDocumentSize(scrollOffset: scrollOffset)
         installMonitors()
         AppStyle.showWithoutInitialControlFocus(panel)
+        updateFeedback(animate: false)
     }
 
     @MainActor func reopen() {
@@ -228,7 +239,15 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
         return true
     }
 
+    private func raiseStandaloneThermalWarning() -> Bool {
+        guard standaloneThermalResponse != nil, let window = thermalStopWarning?.window, window.isVisible else { return false }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        return true
+    }
+
     func showWindow() {
+        if raiseStandaloneThermalWarning() { return }
         if let window = settingsWindow, let sheet = window.attachedSheet {
             NSApp.activate(ignoringOtherApps: true)
             window.orderFront(nil)
@@ -247,6 +266,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
         resizeSettingsWindow(window, center: firstPresentation, scrollOffset: scrollOffset)
         NSApp.activate(ignoringOtherApps: true)
         AppStyle.showWithoutInitialControlFocus(window)
+        updateFeedback(animate: false)
     }
 
     private func makeSettingsWindow() -> WakecupPanel {
@@ -278,6 +298,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
         guard panel.isVisible else { return }
         panel.makeFirstResponder(nil)
         panel.orderOut(nil)
+        clearLoginResult()
         updateFeedback(animate: false)
         removeMonitors()
     }
@@ -293,13 +314,22 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if standaloneThermalResponse != nil, window === thermalStopWarning?.window {
+            finishStandaloneThermalWarning(.abort)
+            return
+        }
+        guard window === settingsWindow || window === panel else { return }
+        clearLoginResult()
         settingsWindow?.makeFirstResponder(nil)
         updateFeedback(animate: false)
         discardSettingsDraft()
     }
 
     private func discardSettingsDraft() {
-        if model.hasSettingsDraft || model.endTimeInputInvalid { model.discardSettingsDraft() }
+        if model.hasSettingsDraft || model.endTimeInputInvalid || thermalStopWarning != nil {
+            model.discardSettingsDraft()
+        }
     }
 
     @MainActor func leaveForAuxiliaryWindow(restoreFocusMatching identifier: String? = nil) -> (() -> Void)? {
@@ -340,9 +370,70 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
         if owner == nil { standaloneShortcutEditor = editor }
     }
 
+    @MainActor private func confirmThermalStopDisabled(completion: @escaping (SessionModel.ThermalStopConfirmation?) -> Void) {
+        // Let the native pop-up close and restore its applied selection before showing the alert.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.thermalStopWarning == nil, NSApp.modalWindow == nil else { completion(nil); return }
+            let owner = self.panel.isVisible ? nil : self.settingsWindow.flatMap { $0.isVisible ? $0 : nil }
+            guard owner?.attachedSheet == nil else { completion(nil); return }
+
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = localized("Disable stopping when hot?")
+            alert.informativeText = localized("thermal.stop.disable.warning")
+            alert.addButton(withTitle: localized("Cancel")).keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle: localized(self.model.phase == .active ? "Continue" : "Disable stopping"))
+            let checkbox = NSButton(checkboxWithTitle: localized("I understand the risk. Do not show this warning again."),
+                                    target: nil, action: nil)
+            checkbox.state = .off
+            checkbox.sizeToFit()
+            alert.accessoryView = checkbox
+            self.thermalStopWarning = alert
+
+            let returnToSource = owner == nil ? self.leaveForAuxiliaryWindow(restoreFocusMatching: "WakecupThermalStopLevel") : nil
+            let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+                self?.thermalStopWarning = nil
+                completion(response == .alertSecondButtonReturn ? (checkbox.state == .on ? .remember : .once) : nil)
+                returnToSource?()
+            }
+            if let owner {
+                alert.beginSheetModal(for: owner, completionHandler: finish)
+            } else {
+                self.standaloneThermalResponse = finish
+                for (index, button) in alert.buttons.enumerated() {
+                    button.tag = index
+                    button.target = self
+                    button.action = #selector(self.respondToStandaloneThermalWarning(_:))
+                }
+                alert.layout()
+                let window = alert.window
+                window.delegate = self
+                window.level = .normal
+                window.isReleasedWhenClosed = false
+                (window as? NSPanel)?.hidesOnDeactivate = false
+                window.center()
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+
+    @objc private func respondToStandaloneThermalWarning(_ sender: NSButton) {
+        finishStandaloneThermalWarning(sender.tag == 1 ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+    }
+
+    private func finishStandaloneThermalWarning(_ response: NSApplication.ModalResponse) {
+        guard let finish = standaloneThermalResponse else { return }
+        standaloneThermalResponse = nil
+        let window = thermalStopWarning?.window
+        window?.delegate = nil
+        window?.orderOut(nil)
+        finish(response)
+    }
+
     func settingsSheetOwner() -> NSWindow? {
         showWindow()
-        guard settingsWindow?.attachedSheet == nil else { return nil }
+        guard standaloneThermalResponse == nil, settingsWindow?.attachedSheet == nil else { return nil }
         return settingsWindow
     }
 
@@ -370,11 +461,45 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
         resizeVisibleSurface(scrollOffset: offset)
     }
 
+    private func clearLoginResult() {
+        loginExpiration?.timer.invalidate()
+        loginExpiration = nil
+        if model.loginError != nil { model.dismissLoginError() }
+    }
+
+    private func dismissResult(_ sequence: Int) {
+        hiddenThrough = max(hiddenThrough, sequence)
+        if model.loginError?.sequence == sequence { clearLoginResult() }
+        updateFeedback()
+    }
+
+    private func trackResult(_ feedback: SessionFeedback?) {
+        if let sequence = feedback?.resultSequence {
+            hiddenThrough = max(hiddenThrough, sequence - 1)
+        }
+        if loginExpiration?.sequence == feedback?.resultSequence, loginExpiration != nil { return }
+        if let expiration = loginExpiration {
+            expiration.timer.invalidate()
+            loginExpiration = nil
+            hiddenThrough = max(hiddenThrough, expiration.sequence)
+            if model.loginError?.sequence == expiration.sequence { model.dismissLoginError() }
+        }
+        guard let feedback, feedback.expires, let sequence = feedback.resultSequence else { return }
+        let timer = Timer(timeInterval: 8, repeats: false) { [weak self] _ in
+            self?.dismissResult(sequence)
+        }
+        loginExpiration = (sequence, timer)
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     private func updateFeedback(animate: Bool = true) {
         let animated = animate && !reduceMotion() && (panel.isVisible || settingsWindow?.isVisible == true)
         if animated && feedbackTimer != nil { return }
         let regions = feedbackRegions
-        let messages = regions.map { SessionFeedback.current(for: model, placement: $0.placement) }
+        let messages = regions.map { SessionFeedback.current(for: model, placement: $0.placement, hiddenThrough: hiddenThrough) }
+        if panel.isVisible || settingsWindow?.isVisible == true {
+            trackResult(messages.last ?? nil)
+        }
         guard feedbackTimer != nil || zip(regions, messages).contains(where: { $0.current != $1 }) else { return }
 
         feedbackTimer?.invalidate()
@@ -495,6 +620,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
                 return event
             }
             if event.window === self.panel || event.window === self.statusButton()?.window { return event }
+            if let warningWindow = self.thermalStopWarning?.window, event.window === warningWindow { return event }
             // Native settings and picker menus use their own popup windows.
             if let window = event.window, window.level.rawValue >= NSWindow.Level.popUpMenu.rawValue { return event }
             self.close()
@@ -511,6 +637,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
 // Each area keeps its hosting views in place while both heights animate together.
 private final class FeedbackRegion {
     let placement: SessionFeedback.Placement
+    var dismiss: ((Int) -> Void)?
     let view = NSView()
     lazy var height = view.heightAnchor.constraint(equalToConstant: 0)
 
@@ -551,7 +678,8 @@ private final class FeedbackRegion {
     }
 
     private func setFeedback(_ feedback: SessionFeedback?, in host: NSHostingController<SessionFeedbackView>) {
-        host.rootView = SessionFeedbackView(feedback: feedback, outgoing: host === outgoing)
+        host.rootView = SessionFeedbackView(feedback: feedback, outgoing: host === outgoing,
+            dismiss: host === incoming ? dismiss : nil)
         let height = feedback?.height ?? 0
         host.view.frame = NSRect(x: 0, y: view.bounds.height - height, width: MenuLayout.width, height: height)
     }

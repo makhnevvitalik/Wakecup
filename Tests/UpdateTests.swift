@@ -77,14 +77,16 @@ struct UpdateTests {
         checker.check()
         expect(checker.state == .checking && requests.count == 1 && requests[0].resumed, "starts a request")
         expect(captured?.url == UpdateChecker.latestReleaseAPIURL && captured?.value(forHTTPHeaderField: "Accept") == "application/vnd.github+json", "expected endpoint and JSON accept header")
-        checker.check()
-        expect(requests.count == 1, "no overlapping requests")
+        var manualResult: UpdateCheckResult?
+        checker.check { manualResult = $0 }
+        expect(requests.count == 1 && manualResult == nil, "A manual check joins the current request")
         completions[0](payload("1", url: "https://example.org/release"), response(200), nil)
         drainMainQueue()
         let knownRelease = AvailableRelease(tag: "1", url: UpdateChecker.latestReleaseURL)
         expect(checker.state == .finished(.updateAvailable(knownRelease)),
                "first request finishes")
         expect(checker.availableRelease == knownRelease, "A newer release is available to the UI")
+        expect(manualResult == .updateAvailable(knownRelease), "The joined requester receives the result")
         checker.check()
         expect(checker.availableRelease == knownRelease, "Refreshing must keep the known update visible")
         completions[0](nil, response(404), nil)

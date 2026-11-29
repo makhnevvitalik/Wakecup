@@ -109,7 +109,7 @@ final class HelperPresentation {
             alert.messageText = localized("Could not change the Wakecup helper")
             alert.informativeText = localized(status.usesHelper && !status.checking ? "helper.failure.previous" : "helper.failure.explanation")
                 + "\n\n" + SessionMessage(reason: message).text(using: localized)
-            alert.addButton(withTitle: localized("OK"))
+            alert.addButton(withTitle: localized("Close")).keyEquivalent = "\u{1b}"
         }
         return alert
     }

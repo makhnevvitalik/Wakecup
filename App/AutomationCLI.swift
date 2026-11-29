@@ -9,6 +9,7 @@ enum AutomationCLI {
           extend <duration> | shorten <duration>
           configure [--end <duration|ISO-8601|indefinite>] [options]
           restore-brightness | cancel-blackout | clear-shortcut
+          thermal-stop <critical|serious|disabled> [--accept-thermal-risk]
           set-shortcut <F1–F20> <shift|control|option|command>[+...]
           helper <status|install|update|remove|use|password>
           mcp
@@ -26,9 +27,12 @@ enum AutomationCLI {
             print(usage)
             return 0
         }
-        let reply: AutomationReply
+        var reply: AutomationReply
         do { reply = send(try parse(arguments)) }
         catch { reply = AutomationReply(outcome: .rejected, message: error.localizedDescription) }
+        if reply.code == "confirmation_required", let warning = reply.message {
+            reply.message = warning + " To accept, repeat thermal-stop disabled with --accept-thermal-risk."
+        }
         if let data = try? AutomationJSON.encode(reply) { print(String(decoding: data, as: UTF8.self)) }
         switch reply.outcome {
         case .rejected: return 1
@@ -77,6 +81,17 @@ enum AutomationCLI {
         switch command {
         case "status": request = .init(action: .status)
         case "stop": request = .init(action: .stop)
+        case "thermal-stop":
+            guard let level = ThermalStopLevel(rawValue: try next("thermal cutoff")) else {
+                throw invalid("Choose critical, serious, or disabled.")
+            }
+            request = .init(action: .setThermalStop, thermalStopLevel: level)
+            if !values.isEmpty {
+                guard level == .disabled, values.popFirst() == "--accept-thermal-risk" else {
+                    throw invalid("--accept-thermal-risk applies only to disabling the thermal cutoff.")
+                }
+                request.acceptThermalRisk = true
+            }
         case "restore-sleep": request = .init(action: .restoreSleep)
         case "restore-brightness": request = .init(action: .restoreBrightness)
         case "cancel-blackout": request = .init(action: .cancelBlackout)

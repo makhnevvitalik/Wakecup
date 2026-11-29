@@ -97,7 +97,9 @@ import SwiftUI
             try expect(display?.indexOfSelectedItem == modes.firstIndex(of: model.displayModeDraft ?? model.displayMode), "The picker must show the draft when present")
             try expect(all.compactMap { $0 as? NSSlider }.count == 1, "The battery threshold slider must remain visible")
             let pickers = all.compactMap { $0 as? NSSegmentedControl }
-            try expect(pickers.count == 1 && pickers[0].segmentCount == 4, "All duration presets must remain visible")
+            let presetTags = pickers.first.map { control in (0..<control.segmentCount).map { control.tag(forSegment: $0) } }
+            try expect(pickers.count == 1 && presetTags == [60, 180, 360, 540, 0],
+                       "All current duration presets must remain visible in order")
             try expect(pickers[0].isEnabled == enabled, "Native preset control must follow transition availability")
             try expect(fields().count == 1 && fields().allSatisfy { $0.isEnabled == enabled && $0.isEditable == enabled },
                        "The native end-time editor must follow transition availability")
@@ -283,9 +285,9 @@ import SwiftUI
         try files.write(status, to: "status.json")
         model.tick()
         try expect(!model.settingsApplying && model.settingsMessage != nil && model.displayControlError != nil,
-                   "Both independent error results must remain available to the action area")
+                   "Both independent error results must stay available")
         let bothErrorsSize = try layout("both-errors")
-        try expect(abs(bothErrorsSize.height - acknowledgedSize.height - actionNoticeHeight) < 1,
+        try expect(abs(bothErrorsSize.height - acknowledgedSize.height - footerNoticeHeight) < 1,
                    "Concurrent issues must share one visible message row")
         try checkControls(enabled: true)
         model.discardSettingsDraft()
@@ -377,7 +379,7 @@ import SwiftUI
         model.selectDisplayMode(.mayTurnOff)
         model.applySettingsDraft()
         for (text, isLong) in [("Short details", false), (String(repeating: "A long system error with details. ", count: 500), true)] {
-            let details = NSHostingController(rootView: MenuFeedbackPopover(text: text))
+            let details = NSHostingController(rootView: MenuFeedbackPopover(text: AttributedString(text)))
             details.view.layoutSubtreeIfNeeded()
             let size = details.view.fittingSize
             try expect(abs(size.width - MenuLayout.tooltipWidth) < 1 && size.height <= MenuLayout.tooltipMaximumHeight,

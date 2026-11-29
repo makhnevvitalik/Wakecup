@@ -179,6 +179,11 @@ import Foundation
               feedback.frame.maxY <= scroll.frame.minY, scroll.contentSize.height > 0 else {
             throw WakecupError(message: "A short panel must show the stop result and the restart restriction together")
         }
+        guard let sequence = SessionFeedback.current(for: model, placement: .footer)?.resultSequence,
+              SessionFeedback.current(for: model, placement: .footer, hiddenThrough: sequence) == nil,
+              SessionFeedback.current(for: model, placement: .primaryAction, hiddenThrough: sequence) != nil else {
+            throw WakecupError(message: "Dismissing the result must leave the current condition visible")
+        }
         model.power = .init(onAC: true, percent: 70)
         settle()
         guard actionFeedback.frame.height == 0, feedback.frame.height > 0 else {

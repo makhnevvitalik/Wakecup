@@ -99,10 +99,13 @@ enum EndTimeSelection {
     }
 
     enum Preset: Int, Codable {
-        case indefinitely = 0
         case oneHour = 60
         case threeHours = 180
+        // Previously saved five-hour presets still resolve to their original duration.
         case fiveHours = 300
+        case sixHours = 360
+        case nineHours = 540
+        case indefinitely = 0
 
         var duration: TimeInterval? {
             self == .indefinitely ? nil : Double(rawValue) * 60

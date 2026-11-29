@@ -65,7 +65,7 @@ import AppKit
                      localizedFormat("GitHub returned HTTP %d.", 403)] {
             status.stringValue = text
             content.layoutSubtreeIfNeeded()
-            guard let stack = status.superview as? NSStackView else { throw WakecupError(message: "Missing About layout") }
+            guard let stack = status.superview?.superview as? NSStackView else { throw WakecupError(message: "Missing About layout") }
             AppStyle.sizeAboutWindow(window, to: stack)
             content.layoutSubtreeIfNeeded()
             let textWidth = (text as NSString).size(withAttributes: [.font: status.font!]).width
@@ -100,8 +100,8 @@ import AppKit
         updates.check()
         try expect(requests.count == 1, "The updater should start the first background check")
         settle()
-        try expect(!status.isHidden && status.stringValue == localized("Checking GitHub for updates…"),
-                   "The first check uses the result line to describe progress")
+        try expect(status.stringValue.isEmpty && checkButton.isEnabled,
+                   "Opening About during a background check must not display its progress")
         requests[0](Data(#"{"tag_name":"v2.0.0","html_url":"\#(releaseURL)"}"#.utf8),
                     HTTPURLResponse(url: responseURL, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
         settle()
@@ -137,18 +137,38 @@ import AppKit
                    "A failed refresh still displays its error with the known release")
         release.performClick(nil)
         try expect(openedURLs == [releaseURL, releaseURL], "The release link should open the same release after a transient failure")
+        let dismiss = descendants(content).compactMap { $0 as? NSButton }.first {
+            $0.identifier?.rawValue == "WakecupDismissUpdateError"
+        }
+        try expect(dismiss?.isHidden == false, "The manual failure must be dismissible")
+        dismiss?.performClick(nil)
+        try expect(status.stringValue.isEmpty && !release.isHidden, "Dismissing the error must keep the release")
+        updates.check()
+        requests[2](nil, nil, URLError(.notConnectedToInternet))
+        settle()
+        try expect(status.stringValue.isEmpty && !release.isHidden, "The next background failure must stay quiet")
+        updates.check()
+        settle()
         checkButton.performClick(nil)
         settle()
-        try expect(requests.count == 3, "A failed check should be retryable")
-        requests[2](Data(#"{"tag_name":"v1.0.0"}"#.utf8),
+        try expect(requests.count == 4 && !checkButton.isEnabled, "The manual check must join the in-flight background request")
+        requests[3](nil, nil, URLError(.notConnectedToInternet))
+        settle()
+        try expect(!status.stringValue.isEmpty, "A joined request still reports its result")
+        window.close()
+        controller.show()
+        settle()
+        try expect(status.stringValue.isEmpty, "Reopening the window must clear the old result")
+        updates.check()
+        requests[4](Data(#"{"tag_name":"v1.0.0"}"#.utf8),
                     HTTPURLResponse(url: responseURL, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
         settle()
         try expect(release.isHidden, "An up-to-date result should remove the known release link")
 
         updates.check()
         let longTag = "9000000000000000000.9000000000000000000.9000000000000000000"
-        try expect(requests.count == 4, "The next background check should run")
-        requests[3](Data(#"{"tag_name":"\#(longTag)"}"#.utf8),
+        try expect(requests.count == 6, "The next background check should run")
+        requests[5](Data(#"{"tag_name":"\#(longTag)"}"#.utf8),
                     HTTPURLResponse(url: responseURL, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
         settle()
         content.layoutSubtreeIfNeeded()

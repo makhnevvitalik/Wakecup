@@ -16,8 +16,10 @@
 	<string>1 hour</string>
 	<key>3 hours</key>
 	<string>3 hours</string>
-	<key>5 hours</key>
-	<string>5 hours</string>
+	<key>6 hours</key>
+	<string>6 hours</string>
+	<key>9 hours</key>
+	<string>9 hours</string>
 	<key>AI works. Your Mac stays wide awake.</key>
 	<string>AI works. Your Mac stays wide awake.</string>
 	<key>About Wakecup</key>
@@ -26,8 +28,6 @@
 	<string>About…</string>
 	<key>Administrator privileges are required.</key>
 	<string>Administrator privileges are required.</string>
-	<key>Allow Wakecup in System Settings → General → Login Items.</key>
-	<string>Allow Wakecup in System Settings → General → Login Items.</string>
 	<key>Allow login item in macOS…</key>
 	<string>Allow login item in macOS…</string>
 	<key>Keep awake on battery</key>
@@ -116,10 +116,6 @@ When this is off, Wakecup only works while external power is connected. Unpluggi
 	<string>Keep awake with lid closed</string>
 	<key>Language</key>
 	<string>Language</string>
-	<key>Login at startup is disabled.</key>
-	<string>Login at startup is disabled.</string>
-	<key>Login at startup is enabled.</key>
-	<string>Login at startup is enabled.</string>
 	<key>Manual recovery without Wakecup</key>
 	<string>If that did not help: restore sleep manually</string>
 	<key>Minimum battery level</key>
@@ -537,8 +533,6 @@ You can switch back to password requests or remove the helper in Wakecup Setting
 	<string>Current mode: a password is needed each time closed-lid mode starts.</string>
 	<key>Connect power or enable Keep awake on battery.</key>
 	<string>Connect power or enable Keep awake on battery.</string>
-	<key>Wait for the power status to become available, or connect power.</key>
-	<string>Wait for the power status to become available, or connect power.</string>
 	<key>Choose a battery stop threshold between 10% and 90%.</key>
 	<string>Choose a battery stop threshold between 10% and 90%.</string>
 	<key>Invalid administrator execution request.</key>
@@ -784,7 +778,21 @@ During installation, macOS asks for administrator permission. Your password is n
 	<key>display.shortcut.summary</key>
 	<string>Turns off the built-in backlight during a session. Press again to restore brightness.</string>
 	<key>thermal.stop.help</key>
-	<string>Wakecup ends the session when macOS reports the selected heat level. A critical thermal state ends the session at either setting. Wakecup restores brightness and lets macOS manage sleep again.</string>
+	<string>**Critical** — Wakecup ends the session when the Mac reaches a critical thermal state.
+
+**Serious** — Wakecup ends the session sooner, when the Mac reaches a serious or critical thermal state.
+
+**Do not stop** — Wakecup keeps the session running when the Mac gets hot. The timer, battery limit, and built-in Mac protection stay active.</string>
+	<key>Do not stop</key>
+	<string>Do not stop</string>
+	<key>Disable stopping when hot?</key>
+	<string>Disable stopping when hot?</string>
+	<key>Disable stopping</key>
+	<string>Disable stopping</string>
+	<key>I understand the risk. Do not show this warning again.</key>
+	<string>I understand the risk. Do not show this warning again.</string>
+	<key>thermal.stop.disable.warning</key>
+	<string>Wakecup will keep your Mac awake even if macOS reports a critical thermal state. Monitor your Mac and make sure it has good ventilation. Your Mac’s built-in protection will continue to work.</string>
 	<key>Stop when hot</key>
 	<string>Stop when hot</string>
 	<key>Serious</key>
@@ -1044,5 +1052,23 @@ During installation, macOS asks for administrator permission. Your password is n
 	<string>Underline</string>
 	<key>Undo</key>
 	<string>Undo</string>
+	<key>Dismiss message</key>
+	<string>Dismiss message</string>
+	<key>Could not change the thermal cutoff.</key>
+	<string>Could not change the thermal cutoff.</string>
+	<key>Restore brightness to continue.</key>
+	<string>Restore brightness to continue.</string>
+	<key>Restore normal sleep to continue.</key>
+	<string>Restore normal sleep to continue.</string>
+	<key>Wait for the Mac to cool before starting Wakecup.</key>
+	<string>Wait for the Mac to cool before starting Wakecup.</string>
+	<key>Could not read the power source. Wait for power data.</key>
+	<string>Could not read the power source. Wait for power data.</string>
+	<key>Could not read the battery charge. Connect power or wait for charge data.</key>
+	<string>Could not read the battery charge. Connect power or wait for charge data.</string>
+	<key>Continue</key>
+	<string>Continue</string>
+	<key>Wakecup stopped before the thermal cutoff could change.</key>
+	<string>Wakecup stopped before the thermal cutoff could change.</string>
 </dict>
 </plist>

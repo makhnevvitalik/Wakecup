@@ -54,7 +54,7 @@ struct AutomationTransportTests {
         precondition((initialize?["result"] as? [String: Any])?["protocolVersion"] as? String == "2025-11-25")
         let list = call(#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#)
         let tools = (list?["result"] as? [String: Any])?["tools"] as? [[String: Any]]
-        precondition(tools?.count == 15)
+        precondition(tools?.count == 16)
         let valid = call(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"wakecup_set_shortcut","arguments":{"function":2,"modifiers":["shift","command"]}}}"#)
         precondition((valid?["result"] as? [String: Any])?["isError"] as? Bool == false)
         let invalid = call(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"wakecup_set_shortcut","arguments":{"function":true,"modifiers":["shift"]}}}"#)
@@ -78,11 +78,19 @@ struct AutomationTransportTests {
             precondition((response?["result"] as? [String: Any])?["isError"] as? Bool == true)
         }
         precondition(commands == [.setShortcut])
+        let thermal = try AutomationCLI.parse(["thermal-stop", "disabled", "--accept-thermal-risk"])
+        precondition(thermal.action == .setThermalStop && thermal.thermalStopLevel == .disabled && thermal.acceptThermalRisk == true)
+        precondition((try? AutomationCLI.parse(["thermal-stop", "critical", "--accept-thermal-risk"])) == nil)
+        let thermalTool = tools?.first { $0["name"] as? String == "wakecup_set_thermal_stop" }
+        precondition(thermalTool != nil)
+        let confirmation = call(#"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"wakecup_set_thermal_stop","arguments":{"thermalStopLevel":"disabled","acceptThermalRisk":true}}}"#)
+        precondition((confirmation?["result"] as? [String: Any])?["isError"] as? Bool == false && commands.last == .setThermalStop)
+
         for arguments in [#"{"seconds":60,"closedLid":false}"#, #"{"until":"2030-01-01T08:00:00Z"}"#, #"{"indefinite":true}"#] {
             let response = call(#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"wakecup_start","arguments":\#(arguments)}}"#)
             precondition((response?["result"] as? [String: Any])?["isError"] as? Bool == false)
         }
-        precondition(commands == [.setShortcut, .start, .start, .start])
+        precondition(commands == [.setShortcut, .setThermalStop, .start, .start, .start])
         let fractional = try AutomationCLI.parse(["start", "2032-02-29T08:00:00.125+0400"])
         let roundTrip = try AutomationJSON.decode(AutomationRequest.self, from: AutomationJSON.encode(fractional))
         precondition(roundTrip.until == fractional.until)

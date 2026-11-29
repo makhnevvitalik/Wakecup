@@ -16,7 +16,7 @@ import SwiftUI
         let translationsURL = resources.appendingPathComponent(language + ".lproj/Localizable.strings")
         let translationsData = try Data(contentsOf: translationsURL)
         let translations = try PropertyListSerialization.propertyList(from: translationsData, format: nil) as! [String: String]
-        for key in ["Display backlight", "May turn off", "Keep on", "Backlight off", "Backlight shortcut", "Backlight turns off in %@", "%ld s", "Cancel backlight countdown", "Cancel turning off the backlight", "display.shortcut.summary", "Stop when hot", "thermal.stop.help", "Critical", "Serious"] {
+        for key in ["Display backlight", "May turn off", "Keep on", "Backlight off", "Backlight shortcut", "Backlight turns off in %@", "%ld s", "Cancel backlight countdown", "Cancel turning off the backlight", "display.shortcut.summary", "Stop when hot", "thermal.stop.help", "Critical", "Serious", "Do not stop", "Disable stopping when hot?", "thermal.stop.disable.warning", "Disable stopping", "I understand the risk. Do not show this warning again."] {
             try expect(translations[key] != nil && localized(key) == translations[key], "Test must render the packaged language: \(key)")
         }
         let suite = "WakecupLiveDisplayLayout-" + UUID().uuidString
@@ -122,15 +122,17 @@ import SwiftUI
         let thermalY = thermalPicker.convert(thermalPicker.bounds, to: nil).midY
         let displayY = displayPicker.convert(displayPicker.bounds, to: nil).midY
         try expect(thermalY > displayY, "The thermal stop setting must be above display controls")
-        try expect(thermalPicker.itemTitles == ["Critical", "Serious"].map(localized)
-                   && thermalPicker.indexOfSelectedItem == 0, "The main panel must show both localized thresholds and select Critical by default")
+        try expect(thermalPicker.itemTitles == ["Critical", "Serious", "Do not stop"].map(localized)
+                   && thermalPicker.indexOfSelectedItem == 0, "The main panel must show all localized choices and select Critical by default")
         let deadlineBeforeSelection = model.deadline
         thermalPicker.selectItem(at: 1)
         thermalPicker.sendAction(thermalPicker.action, to: thermalPicker.target)
-        try expect(model.thermalStopLevel == .serious && defaults.string(forKey: "thermalStopLevel") == "serious",
-                   "Changing the threshold on the main panel must persist it immediately")
-        try expect(model.deadline == deadlineBeforeSelection && !model.hasSettingsDraft,
-                   "Changing the threshold must preserve the running timer")
+        try expect(model.selectedThermalStopLevel == .serious && model.thermalStopLevel == .critical
+                   && model.showsSettingsActions, "The picker must stage the new threshold and show Apply")
+        model.applySettingsDraft()
+        try expect(model.thermalStopLevel == .serious && defaults.string(forKey: "thermalStopLevel") == "serious"
+                   && model.deadline == deadlineBeforeSelection && !model.hasSettingsDraft,
+                   "Applying the draft must save the threshold and preserve the running timer")
 
         try model.setDisplayShortcut(nil)
         guard let display = descendants(host.view).compactMap({ $0 as? NSPopUpButton })
@@ -157,6 +159,7 @@ import SwiftUI
             helperInteraction: helperInteraction)
         panelSource = panelController
         panelController.show()
+        try checkStandaloneThermalWarning(panel: panelController, model: model)
         let panelWindow = NSApp.windows.first(where: { $0.title == "Wakecup" && $0.isVisible })
         guard let panelWindow, let content = panelWindow.contentView,
               let shortcutControl = descendants(content).compactMap({ $0 as? NSButton }).first(where: {
@@ -256,6 +259,7 @@ import SwiftUI
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         try expect(editorAccepted == false && panelController.settingsSheetOwner() === owner,
                    "Cancel must end editing and release the settings owner without replacing it")
+        try checkThermalWarning(owner: owner, model: model)
         owner.close()
 
         let action = SessionActionsView(model: model)
@@ -308,6 +312,119 @@ import SwiftUI
         try expect(!model.isBacklightOff, "The configured shortcut must still restore brightness")
         print("PASS: editor opening, focus return, background countdown, global shortcut and display layout (\(language))")
     }
+    @MainActor private static func checkStandaloneThermalWarning(panel: MenuPanelController, model: SessionModel) throws {
+        guard let owner = NSApp.windows.first(where: { $0.title == "Wakecup" && $0.isVisible }),
+              let content = owner.contentView,
+              let picker = descendants(content).compactMap({ $0 as? NSPopUpButton }).first(where: {
+                  $0.identifier?.rawValue == "WakecupThermalStopLevel"
+              }) else { throw WakecupError(message: "Expected the thermal picker in the menu bar panel") }
+        let originalLevel = model.thermalStopLevel
+        model.start()
+        try expect(model.phase == .active, "The standalone warning test needs an active session")
+        let watchdog = Timer(timeInterval: 1, repeats: false) { _ in
+            MainActor.assumeIsolated { if NSApp.modalWindow != nil { NSApp.abortModal() } }
+        }
+        RunLoop.main.add(watchdog, forMode: .modalPanel)
+        defer { watchdog.invalidate() }
+
+        picker.selectItem(at: 2)
+        picker.sendAction(picker.action, to: picker.target)
+        var stoppedWhileOpen = false
+        DispatchQueue.main.async {
+            model.stop()
+            stoppedWhileOpen = model.phase == .idle
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let visible = NSApp.windows.filter(\.isVisible)
+        guard let warning = visible.first(where: { window in
+            window.contentView.map { descendants($0).compactMap { $0 as? NSButton }
+                .contains(where: { $0.title == localized("Continue") }) } == true
+        }), let warningContent = warning.contentView,
+            let cancel = descendants(warningContent).compactMap({ $0 as? NSButton })
+                .first(where: { $0.title == localized("Cancel") }) else {
+            throw WakecupError(message: "Expected the standalone thermal warning")
+        }
+        try expect(stoppedWhileOpen && NSApp.modalWindow == nil && warning.sheetParent == nil && !panel.isVisible,
+                   "A menu-bar warning must allow queued session commands without opening settings")
+        try expect(model.thermalStopLevel == originalLevel, "Stopping while the warning is open keeps the selected threshold")
+        panel.show()
+        try expect(warning.isVisible && !panel.isVisible,
+                   "Opening from the menu bar must raise the existing warning without opening the panel")
+        panel.reopen()
+        try expect(warning.isVisible && !panel.isVisible
+                   && !NSApp.windows.contains(where: { $0.isVisible && $0.title == localized("Wakecup Settings") }),
+                   "Reopening the app must raise the existing warning without opening settings")
+        cancel.performClick(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+        try expect(!warning.isVisible && panel.isVisible && model.requiresThermalStopConfirmation,
+                   "Cancelling the standalone warning must restore the panel without saving consent")
+    }
+
+    @MainActor private static func checkThermalWarning(owner: NSWindow, model: SessionModel) throws {
+        guard let view = owner.contentView,
+              let picker = descendants(view).compactMap({ $0 as? NSPopUpButton }).first(where: {
+                  $0.identifier?.rawValue == "WakecupThermalStopLevel"
+              }) else { throw WakecupError(message: "Expected the thermal picker in settings") }
+        let heading = localized("I understand the risk. Do not show this warning again.")
+        let initialLevel = model.thermalStopLevel
+
+        func select(_ index: Int) {
+            picker.selectItem(at: index)
+            picker.sendAction(picker.action, to: picker.target)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+        }
+
+        func respond(_ title: String, remember: Bool) throws {
+            guard let sheet = owner.attachedSheet, sheet.sheetParent === owner,
+                  let content = sheet.contentView else {
+                throw WakecupError(message: "Expected the thermal warning attached to settings")
+            }
+            let buttons = descendants(content).compactMap { $0 as? NSButton }
+            guard let checkbox = buttons.first(where: { $0.title == heading }),
+                  let button = buttons.first(where: { $0.title == localized(title) }) else {
+                throw WakecupError(message: "Expected both warning controls")
+            }
+            try expect(checkbox.state == .off && checkbox.fittingSize.width <= checkbox.frame.width + 1,
+                       "The translated checkbox must fit and start unchecked")
+            checkbox.state = remember ? .on : .off
+            if title == "Cancel" {
+                let escape = "\u{1b}"
+                try expect(button.keyEquivalent == escape, "Cancel must have Escape on every system and UI language")
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
+                    context: nil, characters: escape, charactersIgnoringModifiers: escape, isARepeat: false, keyCode: 53) else {
+                    throw WakecupError(message: "Could not construct the Escape event")
+                }
+                NSApp.sendEvent(event)
+            } else {
+                button.performClick(nil)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+            try expect(owner.attachedSheet == nil, "Responding to the warning must dismiss its sheet")
+        }
+
+        select(2)
+        try expect(model.thermalStopLevel == initialLevel && picker.indexOfSelectedItem != 2,
+                   "The menu must keep the applied threshold while confirmation is pending")
+        try respond("Cancel", remember: true)
+        try expect(model.thermalStopLevel == initialLevel && model.requiresThermalStopConfirmation,
+                   "Cancel must discard the edited checkbox and keep the threshold")
+
+        select(2)
+        try respond("Disable stopping", remember: false)
+        try expect(model.thermalStopLevel == .disabled && model.requiresThermalStopConfirmation && picker.indexOfSelectedItem == 2,
+                   "Confirming without suppression must apply the new menu value and keep future warnings")
+
+        select(0)
+        select(2)
+        try respond("Disable stopping", remember: true)
+        select(0)
+        select(2)
+        try expect(owner.attachedSheet == nil && model.thermalStopLevel == .disabled,
+                   "Explicitly suppressing the warning must apply subsequent selections directly")
+        select(1)
+    }
+
     private static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     private static func expect(_ value: Bool, _ message: String) throws {
         guard value else { throw WakecupError(message: message) }

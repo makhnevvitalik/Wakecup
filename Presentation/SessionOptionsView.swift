@@ -5,6 +5,7 @@ struct SessionOptionsView: View {
     @ObservedObject var model: SessionModel
     let configureDisplayShortcut: (Bool, @escaping (Bool) -> Void) -> Void
     let helperInteraction: HelperInteraction
+    let confirmThermalStopDisabled: (@escaping (SessionModel.ThermalStopConfirmation?) -> Void) -> Void
     @ObservedObject private var localization = AppLocalization.shared
     var body: some View {
         StopTimeCard(model: model)
@@ -38,6 +39,10 @@ struct SessionOptionsView: View {
                     .frame(height: MenuLayout.compactControlHeight)
             }.frame(height: 24)
             shortcutRow
+            if let issue = model.displayShortcutRegistrationError {
+                Text(issue.text(using: localized)).font(Font(AppStyle.Font.supportingText)).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }.padding(.horizontal, AppStyle.Layout.cardInset).padding(.vertical, 10)
     }
 
@@ -64,21 +69,38 @@ struct SessionOptionsView: View {
     }
 
     private var thermalStopControl: some View {
-        HStack(spacing: 8) {
-            settingLabel("Stop when hot", help: "thermal.stop.help", helpLabel: "Help about the thermal threshold", identifier: "WakecupThermalStopInfo")
-            SessionOptionPicker(selection: Binding(get: { model.thermalStopLevel }, set: model.setThermalStopLevel),
-                options: [(ThermalStopLevel.critical, "Critical"), (.serious, "Serious")],
-                label: "Stop when hot", identifier: "WakecupThermalStopLevel", enabled: true)
-                .frame(width: 142, height: MenuLayout.compactControlHeight)
-        }.frame(minHeight: AppStyle.Layout.rowHeight).padding(.horizontal, AppStyle.Layout.cardInset).padding(.vertical, 6)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                settingLabel("Stop when hot", help: "thermal.stop.help", helpLabel: "Help about the thermal threshold",
+                             identifier: "WakecupThermalStopInfo", helpUsesMarkdown: true)
+                SessionOptionPicker(selection: Binding(get: { model.selectedThermalStopLevel }, set: selectThermalStopLevel),
+                    options: [(ThermalStopLevel.critical, "Critical"), (.serious, "Serious"), (.disabled, "Do not stop")],
+                    label: "Stop when hot", identifier: "WakecupThermalStopLevel", enabled: model.canEditSettingsDraft)
+                    .frame(width: 142, height: MenuLayout.compactControlHeight)
+            }.frame(minHeight: AppStyle.Layout.rowHeight)
+            if let error = model.thermalChangeError {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(error.text(using: localized)).font(Font(AppStyle.Font.supportingText)).foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    DismissMessageButton(action: model.dismissThermalChangeError)
+                }
+            }
+        }.padding(.horizontal, AppStyle.Layout.cardInset).padding(.vertical, 6)
     }
 
-    private func settingLabel(_ title: String, help: String, helpLabel: String, identifier: String) -> some View {
+    private func settingLabel(_ title: String, help: String, helpLabel: String, identifier: String,
+                              helpUsesMarkdown: Bool = false) -> some View {
         HStack(spacing: 5) {
             Text(localized(title)).font(Font(AppStyle.Font.body))
-            MenuInfoButton(text: localized(help), accessibilityTitle: localized(helpLabel), identifier: identifier)
+            MenuInfoButton(text: localized(help), accessibilityTitle: localized(helpLabel), identifier: identifier,
+                           usesMarkdown: helpUsesMarkdown)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func selectThermalStopLevel(_ level: ThermalStopLevel) {
+        model.selectThermalStopLevel(level, confirm: confirmThermalStopDisabled)
     }
 
     private func selectDisplayMode(_ mode: DisplayMode) {

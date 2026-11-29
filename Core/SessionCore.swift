@@ -19,10 +19,11 @@ enum SessionDurationLimits {
     static let maximumSeconds: TimeInterval = 999 * 60 * 60
 }
 
-enum ThermalStopLevel: String, Codable {
-    case serious, critical
+enum ThermalStopLevel: String, Codable, CaseIterable {
+    case serious, critical, disabled
 
     func reached(by state: ProcessInfo.ThermalState) -> Bool {
+        guard self != .disabled else { return false }
         switch state {
         case .critical: return true
         case .serious: return self == .serious

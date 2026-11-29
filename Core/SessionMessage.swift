@@ -5,6 +5,7 @@ struct SessionMessage: ExpressibleByStringLiteral {
     let key: String
     let arguments: [String]
     private let isReason: Bool
+    private var followUps: [SessionMessage] = []
 
     init(_ key: String, arguments: [String] = []) {
         self.key = key
@@ -21,7 +22,19 @@ struct SessionMessage: ExpressibleByStringLiteral {
         isReason = true
     }
 
+    func appending(_ message: SessionMessage) -> SessionMessage {
+        var combined = self
+        combined.followUps.append(message)
+        return combined
+    }
+
     func text(using localize: (String) -> String) -> String {
+        let text = primaryText(using: localize)
+        guard !followUps.isEmpty else { return text }
+        return ([text] + followUps.map { $0.text(using: localize) }).joined(separator: "\n")
+    }
+
+    private func primaryText(using localize: (String) -> String) -> String {
         if isReason { return Self.reasonText(key, using: localize) }
         let template = localize(key)
         guard !arguments.isEmpty else { return template }
@@ -185,5 +198,6 @@ enum SessionOperationResult {
     case completed
     case pending(SessionMessage? = nil)
     case rejected(SessionMessage)
+    case confirmationRequired
     case partiallyApplied(SessionMessage)
 }

@@ -16,8 +16,10 @@
 	<string>1 час</string>
 	<key>3 hours</key>
 	<string>3 часа</string>
-	<key>5 hours</key>
-	<string>5 часов</string>
+	<key>6 hours</key>
+	<string>6 часов</string>
+	<key>9 hours</key>
+	<string>9 часов</string>
 	<key>AI works. Your Mac stays wide awake.</key>
 	<string>ИИ работает — Mac не дремлет.</string>
 	<key>About Wakecup</key>
@@ -26,8 +28,6 @@
 	<string>О приложении…</string>
 	<key>Administrator privileges are required.</key>
 	<string>Нужны права администратора.</string>
-	<key>Allow Wakecup in System Settings → General → Login Items.</key>
-	<string>Разреши Wakecup в системных настройках → Основные → Объекты входа.</string>
 	<key>Allow login item in macOS…</key>
 	<string>Автозапуск: разрешить в macOS…</string>
 	<key>Keep awake on battery</key>
@@ -116,10 +116,6 @@
 	<string>Не засыпать с закрытой крышкой</string>
 	<key>Language</key>
 	<string>Язык</string>
-	<key>Login at startup is disabled.</key>
-	<string>Автозапуск выключен.</string>
-	<key>Login at startup is enabled.</key>
-	<string>Автозапуск включён.</string>
 	<key>Manual recovery without Wakecup</key>
 	<string>Если не помогло: восстанови вручную</string>
 	<key>Minimum battery level</key>
@@ -537,8 +533,6 @@ Wakecup не меняет таймеры сна, выключения экран
 	<string>Сейчас: пароль при каждом включении режима с закрытой крышкой.</string>
 	<key>Connect power or enable Keep awake on battery.</key>
 	<string>Подключите зарядку или включите «Не засыпать без зарядки».</string>
-	<key>Wait for the power status to become available, or connect power.</key>
-	<string>Дождитесь данных о питании или подключите зарядку.</string>
 	<key>Choose a battery stop threshold between 10% and 90%.</key>
 	<string>Выберите порог остановки от 10% до 90%.</string>
 	<key>Invalid administrator execution request.</key>
@@ -784,7 +778,21 @@ Wakecup не меняет таймеры сна, выключения экран
 	<key>display.shortcut.summary</key>
 	<string>Выключает подсветку, пока Wakecup активен. Повторное нажатие вернёт яркость.</string>
 	<key>thermal.stop.help</key>
-	<string>Wakecup завершает сеанс, когда macOS сообщает о выбранном уровне нагрева. При критическом нагреве сеанс завершится при любом выборе. Wakecup восстановит яркость и вернёт управление сном macOS.</string>
+	<string>**Критическом** — Wakecup завершит сеанс при критическом нагреве.
+
+**Высоком** — Wakecup завершит сеанс раньше, при высоком или критическом нагреве.
+
+**Не останавливать** — Wakecup продолжит сеанс при нагреве. Таймер, ограничение по заряду и встроенная защита Mac продолжат действовать.</string>
+	<key>Do not stop</key>
+	<string>Не останавливать</string>
+	<key>Disable stopping when hot?</key>
+	<string>Отключить остановку при нагреве?</string>
+	<key>Disable stopping</key>
+	<string>Отключить остановку</string>
+	<key>I understand the risk. Do not show this warning again.</key>
+	<string>Понимаю риск. Больше не показывать это предупреждение.</string>
+	<key>thermal.stop.disable.warning</key>
+	<string>Wakecup будет удерживать Mac от сна, даже если macOS сообщит о критическом нагреве. В этом режиме следи за нагревом и обеспечь вентиляцию. Встроенная защита Mac продолжит работать.</string>
 	<key>Stop when hot</key>
 	<string>Остановить при нагреве</string>
 	<key>Serious</key>
@@ -1044,5 +1052,23 @@ Wakecup не меняет таймеры сна, выключения экран
 	<string>Подчёркивание</string>
 	<key>Undo</key>
 	<string>Отменить</string>
+	<key>Dismiss message</key>
+	<string>Закрыть сообщение</string>
+	<key>Could not change the thermal cutoff.</key>
+	<string>Не удалось изменить порог нагрева.</string>
+	<key>Restore brightness to continue.</key>
+	<string>Верните яркость, чтобы продолжить.</string>
+	<key>Restore normal sleep to continue.</key>
+	<string>Восстановите обычный сон, чтобы продолжить.</string>
+	<key>Wait for the Mac to cool before starting Wakecup.</key>
+	<string>Дайте Mac остыть перед запуском Wakecup.</string>
+	<key>Could not read the power source. Wait for power data.</key>
+	<string>Не удалось определить источник питания. Дождитесь данных о питании.</string>
+	<key>Could not read the battery charge. Connect power or wait for charge data.</key>
+	<string>Не удалось определить заряд аккумулятора. Подключите зарядку или дождитесь данных о заряде.</string>
+	<key>Continue</key>
+	<string>Продолжить</string>
+	<key>Wakecup stopped before the thermal cutoff could change.</key>
+	<string>Wakecup остановился до смены порога нагрева.</string>
 </dict>
 </plist>

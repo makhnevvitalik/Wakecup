@@ -35,7 +35,7 @@ Wakecup keeps your Mac awake while your AI agent works. You can set a stop time 
 
 ### Features
 
-- Keep your Mac awake for 1, 3 or 5 hours, until a chosen time today or in the next 30 calendar days, or until you stop it.
+- Keep your Mac awake for 1, 3, 6 or 9 hours, until a chosen time today or in the next 30 calendar days, or until you stop it.
 - Turn off the built-in display’s backlight to save battery, keep the display on, or let macOS manage it.
 - Optionally keep the Mac awake with the lid closed.
 - Choose whether to continue on battery and stop at a selected charge level from 10% to 90%.
@@ -59,13 +59,13 @@ Wakecup requires **macOS 14 or later**.
 
 ### Set when to stop
 
-- **1 hour**, **3 hours**, **5 hours** set an end time relative to now. If you pick **1 hour** at 23:30, Wakecup stops at 00:30 tomorrow.
+- **1 hour**, **3 hours**, **6 hours** and **9 hours** set an end time relative to now. If you pick **1 hour** at 23:30, Wakecup stops at 00:30 tomorrow.
 - In the **Run time** card, choose **Today**, **Tomorrow** or **Choose date…**, then enter the time in **Stop at**. Dates and times follow the macOS regional settings, including the 12- or 24-hour clock. You can type `0930` for 9:30. In 12-hour mode, also choose AM or PM. If the time has already passed, choose **Tomorrow** to keep the same time on the next day.
 - **∞** or **Indefinitely** runs until you stop it manually or your power settings cause Wakecup to stop.
 
-While Wakecup is active, changes to the end time, power, lid or display settings take effect when you click **Apply** below the header. Use **Cancel** to discard the edits. To change the closed-lid option, open the lid first. If you leave the timer alone, the end time stays the same even if macOS asks for administrator permission.
+While Wakecup is active, changes to the end time, power, lid, thermal cutoff or display settings take effect when you click **Apply** below the header. Use **Cancel** to discard the edits. To change the closed-lid option, open the lid first. If you leave the timer alone, the end time stays the same even if macOS asks for administrator permission.
 
-Wakecup stops the session when macOS reports a critical thermal state. On the main panel, choose **Serious** under **Stop when hot** to stop at serious or critical thermal states. Wakecup restores brightness and lets macOS manage sleep again. It shows the reason and waits for you to start a new session after the Mac cools down.
+By default, Wakecup stops the session when macOS reports a critical thermal state. On the main panel, choose **Serious** under **Stop when hot** to stop at serious or critical thermal states. Wakecup restores brightness and lets macOS manage sleep again. It shows the reason and waits for you to start a new session after the Mac cools down. Choose **Do not stop** to disable Wakecup’s automatic stop after confirming the warning. The Mac’s built-in protection stays active. If you confirm the warning with **Do not show this warning again** checked, Wakecup saves that acknowledgement immediately.
 
 ### Display backlight
 
@@ -110,7 +110,9 @@ The command line and MCP both control the Wakecup timer shown in the menu bar. O
 
 Set a new end time at least 10 seconds ahead and within the next 30 days. For an exact time, use ISO-8601 with a time zone, for example `2030-01-01T12:00:00+05:00`. To extend or shorten the timer, specify at least 10 seconds.
 
-The CLI returns JSON. Exit code `0` covers `completed`, `pending`, and `partiallyApplied`. A rejected command exits with `1`. If Wakecup may have received the command but the reply was lost, the outcome is `unknown` and the CLI exits with `2`. Both CLI and MCP report `unknown` in the reply. Check `status` before repeating a `pending` or `unknown` command. A `partiallyApplied` reply means timer or power changes may already be active. Retry only the display change.
+The CLI returns JSON. Exit code `0` covers `completed`, `pending`, and `partiallyApplied`. A rejected command exits with `1`. If Wakecup may have received the command but the reply was lost, the outcome is `unknown` and the CLI exits with `2`. Both CLI and MCP report `unknown` in the reply. Check `status` before repeating a `pending` or `unknown` command. A `partiallyApplied` reply means some changes may already be active. Check the returned status and retry only the settings that did not change.
+
+To set the thermal cutoff, use `thermal-stop critical`, `thermal-stop serious`, or `thermal-stop disabled` in the CLI, or call `wakecup_set_thermal_stop` in MCP with `thermalStopLevel`. If the first request to disable it returns `confirmation_required`, read the warning and repeat the CLI command with `--accept-thermal-risk`. In MCP, the agent shows the warning in chat and sends `acceptThermalRisk: true` after the user explicitly agrees. Wakecup saves the acknowledgement before attempting the change. A failed change can be retried without confirming again. The timer, battery cutoff, and built-in macOS protection remain active.
 
 If status reports `needsRecovery: true`, use `restore-sleep` in the CLI or `wakecup_restore_sleep` in MCP. While recovery is in progress, the phase is `recovering`. macOS can request administrator approval for closed-lid mode or helper changes.
 
@@ -163,7 +165,7 @@ Wakecup не даёт Mac уснуть, пока ИИ-агент выполня�
 
 ### Возможности
 
-- Не давать Mac уснуть 1, 3 или 5 часов, до выбранного времени сегодня или в ближайшие 30 календарных дней либо до ручной остановки.
+- Не давать Mac уснуть 1, 3, 6 или 9 часов, до выбранного времени сегодня или в ближайшие 30 календарных дней либо до ручной остановки.
 - Гасить подсветку встроенного экрана для экономии заряда, оставлять экран включённым или передавать управление macOS.
 - При необходимости работать с закрытой крышкой.
 - Разрешать работу от аккумулятора и останавливать Wakecup при выбранном заряде от 10% до 90%.
@@ -187,13 +189,13 @@ Wakecup требует **macOS 14 или новее**.
 
 ### Когда остановить
 
-- **1 час**, **3 часа**, **5 часов** задают время окончания от текущего момента. Например, если в 23:30 выбрать **1 час**, Wakecup остановится завтра в 00:30.
+- **1 час**, **3 часа**, **6 часов** и **9 часов** задают время окончания от текущего момента. Например, если в 23:30 выбрать **1 час**, Wakecup остановится завтра в 00:30.
 - В карточке **Время работы** выберите **Сегодня**, **Завтра** или **Выбрать дату…**, а затем введите время в поле **Остановить в**. Формат даты и времени следует региональным настройкам macOS, включая 12- или 24-часовой режим. Можно набрать `0930`, чтобы получить 9:30. В 12-часовом режиме также выберите время до или после полудня. Если время уже прошло, кнопка **Завтра** перенесёт его на следующий день.
 - **∞** или **Бессрочно** оставляет Wakecup включённым до ручной остановки или пока это позволяют настройки питания.
 
 Пока Wakecup активен, изменения времени, питания, режима крышки или подсветки вступают в силу после нажатия **Применить** под шапкой. **Отменить** сбрасывает правки. Чтобы изменить режим крышки, сначала откройте её. Если вы не меняли таймер, время окончания сохранится, даже если macOS запросит разрешение администратора.
 
-Wakecup завершает сеанс, когда macOS сообщает о критическом нагреве. Чтобы остановиться раньше, на основной панели в строке **Остановить при нагреве** выберите **Высоком**. Этот порог срабатывает при высоком и критическом нагреве. Wakecup восстанавливает подсветку, возвращает управление сном macOS и показывает причину остановки. После охлаждения запустите новый сеанс вручную.
+По умолчанию Wakecup завершает сеанс, когда macOS сообщает о критическом нагреве. Чтобы остановиться раньше, на основной панели в строке **Остановить при нагреве** выберите **Высоком**. Этот порог срабатывает при высоком и критическом нагреве. Wakecup восстанавливает подсветку, возвращает управление сном macOS и показывает причину остановки. После охлаждения запустите новый сеанс вручную. Пункт **Не останавливать** отключает автоматическую остановку Wakecup после подтверждения предупреждения. Встроенная защита Mac продолжает работать. Во время сеанса новый порог вступает в силу после нажатия **Применить**. Если при подтверждении отметить **Больше не показывать**, Wakecup запомнит согласие сразу.
 
 ### Подсветка экрана
 

@@ -2,12 +2,17 @@ import AppKit
 import Combine
 import SwiftUI
 
-final class SleepHelpWindowController {
+private final class GuideFeedback: ObservableObject {
+    @Published var openFailed = false
+}
+
+final class SleepHelpWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
-    private let guideError = ModelessAlert()
+    private let feedback = GuideFeedback()
     private var languageObserver: AnyCancellable?
 
-    init() {
+    override init() {
+        super.init()
         languageObserver = AppLocalization.shared.$language.sink { [weak self] _ in
             DispatchQueue.main.async { self?.window?.title = SleepRecoveryGuide.title }
         }
@@ -19,7 +24,8 @@ final class SleepHelpWindowController {
                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             helpWindow.title = SleepRecoveryGuide.title
             helpWindow.isReleasedWhenClosed = false
-            helpWindow.contentViewController = NSHostingController(rootView: SleepHelpView(guideError: guideError))
+            helpWindow.delegate = self
+            helpWindow.contentViewController = NSHostingController(rootView: SleepHelpView(feedback: feedback))
             helpWindow.minSize = NSSize(width: 460, height: 380)
             helpWindow.setContentSize(NSSize(width: 540, height: 620))
             helpWindow.center()
@@ -29,10 +35,12 @@ final class SleepHelpWindowController {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
+
+    func windowWillClose(_ notification: Notification) { feedback.openFailed = false }
 }
 
 private struct SleepHelpView: View {
-    let guideError: ModelessAlert
+    @ObservedObject var feedback: GuideFeedback
     @ObservedObject private var localization = AppLocalization.shared
     var body: some View {
         ScrollView {
@@ -47,6 +55,17 @@ private struct SleepHelpView: View {
                         if section.command == SleepRecoveryGuide.resetCommand {
                             Button(localized("Open guide separately"), action: openGuideSeparately)
                                 .font(Font(AppStyle.Font.secondaryAction)).buttonStyle(.link)
+                            if feedback.openFailed {
+                                HStack(alignment: .top, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(localized("Could not open the guide separately.")).foregroundStyle(.red)
+                                        Text(localized("Select and copy the guide text before quitting Wakecup."))
+                                            .foregroundStyle(.secondary)
+                                    }.font(Font(AppStyle.Font.supportingText))
+                                    Spacer(minLength: 0)
+                                    DismissMessageButton { feedback.openFailed = false }
+                                }
+                            }
                         }
                         Text(section.text).font(Font(AppStyle.Font.body)).fixedSize(horizontal: false, vertical: true)
                         if let command = section.command {
@@ -69,6 +88,7 @@ private struct SleepHelpView: View {
     }
 
     private func openGuideSeparately() {
+        feedback.openFailed = false
         do {
             let copy = FileManager.default.temporaryDirectory
                 .appendingPathComponent("Wakecup-RecoveryGuide-\(UUID().uuidString).txt")
@@ -76,18 +96,8 @@ private struct SleepHelpView: View {
                 .write(to: copy, atomically: true, encoding: .utf8)
             if !NSWorkspace.shared.open(copy) {
                 try? FileManager.default.removeItem(at: copy)
-                showGuideError()
-            } else {
-                guideError.close()
+                feedback.openFailed = true
             }
-        } catch { showGuideError() }
-    }
-
-    private func showGuideError() {
-        let alert = NSAlert()
-        alert.messageText = localized("Could not open the guide separately.")
-        alert.informativeText = localized("Select and copy the guide text before quitting Wakecup.")
-        alert.alertStyle = .warning
-        guideError.show(alert)
+        } catch { feedback.openFailed = true }
     }
 }

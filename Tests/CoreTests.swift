@@ -227,6 +227,23 @@ struct CoreTests {
         expect(liveThermalPolicy.step(now: 102, control: tighterThermalControl, power: ac, ownerAlive: true, thermalState: .serious)?.code == .thermal,
                "the current thermal cutoff takes precedence over a pending regular stop")
 
+        var disabledConfiguration = config()
+        disabledConfiguration.thermalStopLevel = .disabled
+        let savedDisabled = try decoder.decode(SessionConfiguration.self, from: encoder.encode(disabledConfiguration))
+        var disabledThermalPolicy = try SessionMonitor(configuration: savedDisabled, now: 100)
+        expect(disabledThermalPolicy.step(now: 101, control: legacyControl, power: ac, ownerAlive: true, thermalState: .critical) == nil,
+               "Disabling the thermal cutoff must let a guardian continue at critical")
+        expect(disabledThermalPolicy.step(now: 102, control: SessionControl(stop: true), power: ac,
+                                          ownerAlive: true, thermalState: .critical)?.code == .requested,
+               "Disabling the thermal cutoff must preserve manual stop")
+        var disabledLive = try SessionMonitor(configuration: seriousConfiguration, now: 100)
+        let disabledControl = try decoder.decode(SessionControl.self, from: encoder.encode(SessionControl(thermalStopLevel: .disabled)))
+        expect(disabledLive.step(now: 101, control: disabledControl, power: ac, ownerAlive: true, thermalState: .critical) == nil,
+               "A live disabled cutoff must override the configured cutoff")
+        expect(disabledLive.step(now: 102, control: SessionControl(thermalStopLevel: .disabled, thermalStopRequested: true),
+                                 power: ac, ownerAlive: true, thermalState: .nominal)?.code == .thermal,
+               "Disabling the cutoff must respect a thermal stop that already started")
+
         let thermallyCancelled = try decoder.decode(SessionControl.self,
             from: Data(#"{"stop":true,"thermalStopRequested":true}"#.utf8))
         var cancelledDuringAuthorization = try SessionMonitor(configuration: config(), now: 100)

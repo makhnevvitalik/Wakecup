@@ -10,6 +10,8 @@ final class AboutContent {
     let taglineLabel = NSTextField(wrappingLabelWithString: "")
     let progressIndicator = NSProgressIndicator()
     let statusLabel = NSTextField(wrappingLabelWithString: "")
+    let statusRow = NSStackView()
+    let dismissStatusButton = NSButton()
 
     init(name: String, icon: NSImage, tagline: String, copyright: String,
          updateButton: NSButton, releaseButton: NSButton, gitHubButton: NSButton, licensesButton: NSButton,
@@ -69,7 +71,16 @@ final class AboutContent {
         statusLabel.preferredMaxLayoutWidth = contentWidth
         statusLabel.lineBreakMode = .byWordWrapping
         statusLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: AppStyle.AboutLayout.statusHeight).isActive = true
-        statusLabel.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        AppStyle.configureMessageDismissButton(dismissStatusButton)
+        dismissStatusButton.identifier = NSUserInterfaceItemIdentifier("WakecupDismissUpdateError")
+        dismissStatusButton.isHidden = true
+        statusRow.orientation = .horizontal
+        statusRow.alignment = .top
+        statusRow.spacing = 4
+        statusRow.addArrangedSubview(statusLabel)
+        statusRow.addArrangedSubview(dismissStatusButton)
+        statusRow.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
 
         releaseButton.isBordered = false
         releaseButton.contentTintColor = .linkColor
@@ -103,13 +114,13 @@ final class AboutContent {
         footer.alignment = .centerY
         footer.spacing = 8
 
-        [header, taglineLabel, actionStack, statusLabel, releaseButton, footer].forEach(contentStack.addArrangedSubview)
+        [header, taglineLabel, actionStack, statusRow, releaseButton, footer].forEach(contentStack.addArrangedSubview)
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
         contentStack.spacing = AppStyle.AboutLayout.contentSpacing
         contentStack.setCustomSpacing(12, after: taglineLabel)
         contentStack.setCustomSpacing(4, after: actionStack)
-        contentStack.setCustomSpacing(AppStyle.AboutLayout.statusFooterSpacing, after: statusLabel)
+        contentStack.setCustomSpacing(AppStyle.AboutLayout.statusFooterSpacing, after: statusRow)
         contentStack.setCustomSpacing(AppStyle.AboutLayout.statusFooterSpacing, after: releaseButton)
         releaseButton.widthAnchor.constraint(lessThanOrEqualTo: contentStack.widthAnchor).isActive = true
         releaseButton.heightAnchor.constraint(greaterThanOrEqualToConstant: AppStyle.AboutLayout.statusHeight).isActive = true

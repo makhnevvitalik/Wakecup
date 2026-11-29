@@ -62,6 +62,10 @@ final class AutomationController {
             case .completed: (outcome, message) = (.completed, nil)
             case .pending(let notice): (outcome, message) = (.pending, text(notice))
             case .rejected(let issue): (outcome, message) = (.rejected, text(issue))
+            case .confirmationRequired:
+                return AutomationReply(outcome: .rejected,
+                    message: "Disabling the thermal cutoff lets Wakecup continue the session even if macOS reports critical heat. The timer, battery cutoff, and built-in macOS protection remain active. Confirm the risk before retrying.",
+                    status: status(), code: "confirmation_required")
             case .partiallyApplied(let issue): (outcome, message) = (.partiallyApplied, partialMessage(issue))
             }
             return AutomationReply(outcome: outcome, message: message, status: status())
@@ -80,6 +84,12 @@ final class AutomationController {
                 threshold: request.threshold, displayMode: request.display, starting: request.action == .start)
         case .stop:
             return model.stop()
+        case .setThermalStop:
+            guard let level = request.thermalStopLevel else { throw WakecupError(message: "Choose a thermal cutoff.") }
+            if request.acceptThermalRisk == true && level != .disabled {
+                throw WakecupError(message: "Thermal risk confirmation applies only when disabling the cutoff.")
+            }
+            return model.setThermalStopLevel(level, confirmation: request.acceptThermalRisk == true ? .remember : nil)
         case .restoreBrightness:
             return model.restoreBrightness()
         case .cancelBlackout:
@@ -126,7 +136,7 @@ final class AutomationController {
     }
 
     private func partialMessage(_ issue: SessionMessage) -> String {
-        issue.text(using: { $0 }) + (model.phase == .active ? " Retry only the display change." : "")
+        issue.text(using: { $0 }) + (model.phase == .active ? " Retry only the settings that did not change." : "")
     }
 
     private func status() -> AutomationStatus {
@@ -144,7 +154,9 @@ final class AutomationController {
             settingsPartiallyApplied: model.partialSettingsIssue != nil,
             message: text(model.isReturningControl ? SessionModel.returningControlMessage : model.priorityStopMessage)
                 ?? model.partialSettingsIssue.map(partialMessage)
-                ?? text(model.settingsMessage ?? model.displayControlError ?? model.message))
+                ?? text(model.settingsMessage ?? model.displayControlError ?? model.message ?? model.loginError?.message),
+            thermalStopLevel: model.thermalStopLevel,
+            thermalStopConfirmationNeeded: model.requiresThermalStopConfirmation && model.thermalStopLevel != .disabled)
     }
 
     private func text(_ message: SessionMessage?) -> String? { message?.text(using: { $0 }) }

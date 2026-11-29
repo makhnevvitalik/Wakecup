@@ -3,7 +3,7 @@ import Foundation
 enum AutomationAction: String, Codable {
     case status, start, stop, adjust, configure, restoreBrightness, cancelBlackout
     case setShortcut, clearShortcut, helperStatus, helperInstall, helperUpdate, helperRemove
-    case helperUse, restoreSleep
+    case helperUse, restoreSleep, setThermalStop
 }
 
 struct AutomationRequest: Codable {
@@ -17,6 +17,8 @@ struct AutomationRequest: Codable {
     var display: DisplayMode?
     var shortcut: LegacyDisplayShortcut?
     var useHelper: Bool?
+    var thermalStopLevel: ThermalStopLevel?
+    var acceptThermalRisk: Bool?
 }
 
 struct AutomationEnvelope: Codable {
@@ -50,6 +52,8 @@ struct AutomationStatus: Codable {
     let displayTransitioning: Bool
     let settingsPartiallyApplied: Bool
     let message: String?
+    var thermalStopLevel: ThermalStopLevel?
+    var thermalStopConfirmationNeeded: Bool?
 }
 
 struct AutomationReply: Codable {
@@ -58,6 +62,7 @@ struct AutomationReply: Codable {
     var message: String? = nil
     var status: AutomationStatus? = nil
     var mcpSession: UUID? = nil
+    var code: String? = nil
 }
 
 enum AutomationJSON {

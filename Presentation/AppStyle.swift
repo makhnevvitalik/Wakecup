@@ -208,6 +208,13 @@ enum AppStyle {
 }
 
 extension AppStyle {
+    static func configureMessageDismissButton(_ button: NSButton) {
+        button.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
+        button.isBordered = false
+        button.widthAnchor.constraint(equalToConstant: 20).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 20).isActive = true
+    }
+
     static func configureCompactButton(_ button: NSButton) {
         button.controlSize = .small
         button.bezelStyle = .rounded
@@ -317,6 +324,7 @@ final class ShortcutFeedbackLayout {
     let slot = NSView()
     let banner = NSBox()
     let label = NSTextField(wrappingLabelWithString: "")
+    let dismissButton = NSButton()
 
     private let icon = NSImageView()
     private let bannerTopInset: CGFloat = 8
@@ -324,6 +332,8 @@ final class ShortcutFeedbackLayout {
     private lazy var bannerHeight = banner.heightAnchor.constraint(equalToConstant: 0)
     private var targetHeight: CGFloat = 0
     private var transition: Timer?
+    private lazy var fullLabelWidth = label.trailingAnchor.constraint(equalTo: banner.contentView!.trailingAnchor, constant: -12)
+    private lazy var reducedLabelWidth = label.trailingAnchor.constraint(equalTo: dismissButton.leadingAnchor, constant: -4)
 
     init() {
         slot.wantsLayer = true
@@ -348,6 +358,10 @@ final class ShortcutFeedbackLayout {
         label.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(icon)
         content.addSubview(label)
+        AppStyle.configureMessageDismissButton(dismissButton)
+        dismissButton.translatesAutoresizingMaskIntoConstraints = false
+        dismissButton.isHidden = true
+        content.addSubview(dismissButton)
         NSLayoutConstraint.activate([
             slotHeight, bannerHeight,
             banner.leadingAnchor.constraint(equalTo: slot.leadingAnchor),
@@ -358,12 +372,22 @@ final class ShortcutFeedbackLayout {
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-            label.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            label.centerYAnchor.constraint(equalTo: content.centerYAnchor)
+            fullLabelWidth,
+            label.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            dismissButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -8),
+            dismissButton.centerYAnchor.constraint(equalTo: content.centerYAnchor)
         ])
     }
 
-    func show(_ title: String, detail: String?, style: Style) {
+    func show(_ title: String, detail: String?, style: Style, dismissTitle: String? = nil) {
+        let dismissible = dismissTitle != nil
+        if dismissible == dismissButton.isHidden {
+            dismissButton.isHidden = !dismissible
+            (dismissible ? fullLabelWidth : reducedLabelWidth).isActive = false
+            (dismissible ? reducedLabelWidth : fullLabelWidth).isActive = true
+        }
+        dismissButton.setAccessibilityLabel(dismissTitle)
+        dismissButton.toolTip = dismissTitle
         let (color, symbol): (NSColor, String) = switch style {
         case .error: (AppStyle.Color.error, "exclamationmark.circle.fill")
         case .warning: (AppStyle.Color.warning, "exclamationmark.triangle.fill")

@@ -31,7 +31,7 @@ struct SessionActionsView: View {
                     model.applySettingsDraft()
                 }
                 .prominentSessionAction()
-                .disabled(!model.canApplySettingsDraft)
+                .disabled(!model.canApplySettingsDraft || model.closedLidChangeBlocked || model.draftPowerRestriction != nil)
                 .accessibilityIdentifier("WakecupApplySettings")
             }
         } else if let seconds = model.backlightCountdown {
@@ -50,7 +50,7 @@ struct SessionActionsView: View {
             .disabled(model.isRestarting || helper.working || model.statusPhase.showsProgress
                 || (model.needsRecovery && model.busy)
                 || (!model.busy && !model.needsRecovery && !model.needsBrightnessRecovery
-                    && (model.startPowerRestriction != nil || model.isDisplayTransitioning || !model.durationInputIsValid
+                    && (model.startPowerRestriction != nil || model.startThermalRestricted || model.isDisplayTransitioning || !model.durationInputIsValid
                     || (model.closedLid && helper.selected && helper.checking))))
         .accessibilityIdentifier("WakecupPrimaryAction")
     }
@@ -158,17 +158,22 @@ struct SessionFeedback: Equatable {
     let text: String
     let style: Style
     let placement: Placement
+    let resultSequence: Int?
+    let expires: Bool
 
-    init(_ text: String, _ style: Style = .notice, placement: Placement = .footer) {
+    init(_ text: String, _ style: Style = .notice, placement: Placement = .footer,
+         resultSequence: Int? = nil, expires: Bool = false) {
         self.text = text
         self.style = style
         self.placement = placement
+        self.resultSequence = resultSequence
+        self.expires = expires
     }
 
-    static func current(for model: SessionModel, placement: Placement) -> Self? {
+    static func current(for model: SessionModel, placement: Placement, hiddenThrough: Int = 0) -> Self? {
         switch placement {
         case .primaryAction: actionFeedback(for: model)
-        case .footer: operationFeedback(for: model)
+        case .footer: operationFeedback(for: model, hiddenThrough: hiddenThrough)
         }
     }
 
@@ -177,26 +182,26 @@ struct SessionFeedback: Equatable {
             return SessionFeedback(localized("Confirm the macOS prompt"), placement: .primaryAction)
         }
         if model.needsBrightnessRecovery {
-            let error = model.displayControlError?.text(using: localized) ?? localized("Could not restore brightness.")
+            let message = localized("Restore brightness to continue.")
             let shortcutHint = model.displayShortcut.map { localizedFormat("Press %@ to restore brightness.", $0.displayName) }
-            return SessionFeedback([error, shortcutHint].compactMap { $0 }.joined(separator: " "), .error, placement: .primaryAction)
+            return SessionFeedback([message, shortcutHint].compactMap { $0 }.joined(separator: " "), .error, placement: .primaryAction)
         }
-        if let error = model.displayControlError, model.isBacklightOff, !model.isReturningControl {
-            return SessionFeedback(error.text(using: localized), .error, placement: .primaryAction)
+        if model.needsRecovery, !model.recoveryInProgress {
+            return SessionFeedback(localized("Restore normal sleep to continue."), .error, placement: .primaryAction)
         }
-        if model.needsRecovery, !model.recoveryInProgress, let message = model.message {
-            return sessionMessage(message, for: model, placement: .primaryAction)
+        if model.closedLidChangeBlocked {
+            return SessionFeedback(localized("Open the lid before changing closed-lid mode."), placement: .primaryAction)
         }
-        if let restriction = model.startPowerRestriction {
+        if let restriction = model.draftPowerRestriction ?? model.startPowerRestriction {
             return SessionFeedback(powerNotice(restriction), placement: .primaryAction)
         }
-        if let error = model.settingsMessage, !model.settingsApplying {
-            return SessionFeedback(error.text(using: localized), .error, placement: .primaryAction)
+        if model.startThermalRestricted {
+            return SessionFeedback(localized("Wait for the Mac to cool before starting Wakecup."), placement: .primaryAction)
         }
         return nil
     }
 
-    private static func operationFeedback(for model: SessionModel) -> Self? {
+    private static func operationFeedback(for model: SessionModel, hiddenThrough: Int) -> Self? {
         if model.isReturningControl {
             return SessionFeedback(SessionModel.returningControlMessage.text(using: localized), .progress)
         }
@@ -208,24 +213,19 @@ struct SessionFeedback: Equatable {
         if model.recoveryInProgress {
             return SessionFeedback(localized("Restoring normal sleep…"), .progress)
         }
-        if !model.needsRecovery, let message = model.priorityStopMessage,
-           !model.isBacklightOff || model.displayControlError == nil {
-            return sessionMessage(message, for: model, placement: .footer)
-        }
         if model.phase == .authorizing {
             return SessionFeedback(localized("Starting session"), .progress)
         }
-        if let error = model.displayControlError, !model.isBacklightOff, model.settingsMessage == nil {
-            return SessionFeedback(error.text(using: localized), .error)
-        }
-        if !model.needsRecovery, model.phase != .active, let message = model.message {
-            return sessionMessage(message, for: model, placement: .footer)
-        }
-        return nil
-    }
-
-    private static func sessionMessage(_ message: SessionMessage, for model: SessionModel, placement: Placement) -> Self {
-        SessionFeedback(message.text(using: localized), model.phase == .failed ? .error : .notice, placement: placement)
+        let results: [(SessionModel.OperationNotice?, Style, Bool)] = [
+            (model.phase != .active ? model.sessionNotice : nil, model.phase == .failed ? .error : .notice, false),
+            (model.settingsNotice, .error, false),
+            (model.displayNotice, .error, false),
+            (model.loginError, .error, true)
+        ]
+        return results.compactMap { result, style, expires -> SessionFeedback? in
+            guard let result, result.sequence > hiddenThrough else { return nil }
+            return SessionFeedback(result.message.text(using: localized), style, resultSequence: result.sequence, expires: expires)
+        }.max { ($0.resultSequence ?? 0) < ($1.resultSequence ?? 0) }
     }
 
     private static func powerNotice(_ restriction: PowerRestriction) -> String {
@@ -234,8 +234,10 @@ struct SessionFeedback: Equatable {
             localized("Connect power or enable Keep awake on battery.")
         case .lowCharge(let threshold):
             localizedFormat("Connect power or lower the %d%% battery limit.", threshold)
-        case .powerUnavailable, .chargeUnavailable:
-            localized("Wait for the power status to become available, or connect power.")
+        case .powerUnavailable:
+            localized("Could not read the power source. Wait for power data.")
+        case .chargeUnavailable:
+            localized("Could not read the battery charge. Connect power or wait for charge data.")
         case .invalidThreshold:
             localized("Choose a battery stop threshold between 10% and 90%.")
         }
@@ -249,7 +251,8 @@ struct SessionFeedback: Equatable {
     var naturalRowHeight: CGFloat {
         guard style != .progress else { return MenuLayout.feedbackRowHeight }
         let iconWidth = style == .error ? MenuLayout.iconSize + MenuLayout.headingSpacing : 0
-        let width = MenuLayout.width - 2 * (AppStyle.Layout.panelInset + AppStyle.Layout.cardInset) - iconWidth
+        let dismissWidth = resultSequence == nil ? 0 : DismissMessageButton.size + MenuLayout.headingSpacing
+        let width = MenuLayout.width - 2 * (AppStyle.Layout.panelInset + AppStyle.Layout.cardInset) - iconWidth - dismissWidth
         let bounds = (text as NSString).boundingRect(
             with: NSSize(width: width, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
@@ -263,6 +266,7 @@ struct SessionFeedback: Equatable {
 struct SessionFeedbackView: View {
     let feedback: SessionFeedback?
     var outgoing = false
+    var dismiss: ((Int) -> Void)?
 
     var body: some View {
         if let feedback {
@@ -286,7 +290,10 @@ struct SessionFeedbackView: View {
                 }
                 .padding(.vertical, 4)
             } else {
-                feedbackLabel(feedback)
+                feedbackLabel(feedback).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let sequence = feedback.resultSequence, let dismiss {
+                DismissMessageButton { dismiss(sequence) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -319,4 +326,23 @@ struct SessionFeedbackView: View {
         .help(feedback.text)
     }
 
+}
+
+struct DismissMessageButton: View {
+    static let size: CGFloat = 20
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(Font(AppStyle.Font.supportingText))
+                .foregroundStyle(.secondary)
+                .frame(width: Self.size, height: Self.size)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(localized("Dismiss message"))
+        .accessibilityIdentifier("WakecupDismissMessage")
+        .help(localized("Dismiss message"))
+    }
 }

@@ -131,9 +131,19 @@ struct MenuInfoButton: View {
     let text: String
     let accessibilityTitle: String
     let identifier: String
+    var usesMarkdown = false
     @State private var showingHint = false
 
+    private var formattedText: AttributedString {
+        if usesMarkdown, let formatted = try? AttributedString(markdown: text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+            return formatted
+        }
+        return AttributedString(text)
+    }
+
     var body: some View {
+        let message = formattedText
         Button { showingHint.toggle() } label: {
             Image(systemName: "info.circle")
                 .font(Font(AppStyle.Font.supportingText))
@@ -142,17 +152,17 @@ struct MenuInfoButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(text)
+        .help(String(message.characters))
         .accessibilityLabel(accessibilityTitle)
         .accessibilityIdentifier(identifier)
-        .popover(isPresented: $showingHint) { MenuFeedbackPopover(text: text) }
+        .popover(isPresented: $showingHint) { MenuFeedbackPopover(text: message) }
     }
 }
 
 // Feedback can contain long system errors. Keep short details natural-sized,
 // but allow long details to scroll instead of growing the panel or clipping.
 struct MenuFeedbackPopover: View {
-    let text: String
+    let text: AttributedString
     private var message: some View {
         Text(text).font(Font(AppStyle.Font.supportingText))
             .fixedSize(horizontal: false, vertical: true)

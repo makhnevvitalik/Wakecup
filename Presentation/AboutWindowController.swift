@@ -17,6 +17,10 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
     private var releaseButton: NSButton?
     private var updateProgressIndicator: NSProgressIndicator?
     private var updateStatusLabel: NSTextField?
+    private var updateStatusRow: NSStackView?
+    private var dismissUpdateStatus: NSButton?
+    private var manualState: UpdateChecker.State = .idle
+    private var manualRequest: UUID?
     private weak var contentStack: NSStackView?
 
     init(updates: UpdateChecker, openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }) {
@@ -26,7 +30,7 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
         languageObserver = AppLocalization.shared.$language.sink { [weak self] _ in
             DispatchQueue.main.async { self?.refreshPresentation() }
         }
-        updateObserver = self.updates.$state.sink { [weak self] _ in
+        updateObserver = self.updates.$availableRelease.sink { [weak self] _ in
             DispatchQueue.main.async { self?.refreshPresentation() }
         }
     }
@@ -42,6 +46,8 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        manualRequest = nil
+        manualState = .idle
         guard let returnToSource else { return }
         self.returnToSource = nil
         DispatchQueue.main.async { [weak self] in
@@ -56,7 +62,7 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
         taglineLabel?.stringValue = localized("AI works. Your Mac stays wide awake.")
         licensesButton?.title = localized("License…")
         updateButton?.title = updateButtonTitle
-        updateButton?.isEnabled = updates.state != .checking
+        updateButton?.isEnabled = manualState != .checking
         let release = updates.availableRelease
         let releaseTitle = release.map { localizedFormat("%@ is available", $0.tag) }
         releaseButton?.title = releaseTitle.map { $0 + " ↗" } ?? ""
@@ -65,13 +71,22 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
         releaseButton?.setAccessibilityHelp(localized("View Release"))
         releaseButton?.isHidden = release == nil
         // When a release is known, the button and spinner already show the progress.
-        let status = updates.state == .checking && release != nil ? "" : statusText
+        let status = manualState == .checking && release != nil ? "" : statusText
         updateStatusLabel?.stringValue = status
         updateStatusLabel?.toolTip = status.isEmpty ? nil : status
         updateStatusLabel?.textColor = statusColor
-        updateStatusLabel?.isHidden = release != nil && status.isEmpty
-        updateProgressIndicator?.isHidden = updates.state != .checking
-        if updates.state == .checking { updateProgressIndicator?.startAnimation(nil) }
+        let hideStatus = release != nil && status.isEmpty
+        updateStatusLabel?.isHidden = hideStatus
+        updateStatusRow?.isHidden = hideStatus
+        if case .finished(.failure) = manualState {
+            dismissUpdateStatus?.isHidden = false
+        } else {
+            dismissUpdateStatus?.isHidden = true
+        }
+        dismissUpdateStatus?.setAccessibilityLabel(localized("Dismiss message"))
+        dismissUpdateStatus?.toolTip = localized("Dismiss message")
+        updateProgressIndicator?.isHidden = manualState != .checking
+        if manualState == .checking { updateProgressIndicator?.startAnimation(nil) }
         else { updateProgressIndicator?.stopAnimation(nil) }
         if let window, let contentStack {
             AppStyle.sizeAboutWindow(window, to: contentStack)
@@ -118,6 +133,10 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
         self.updateButton = updateButton
         updateProgressIndicator = content.progressIndicator
         updateStatusLabel = content.statusLabel
+        updateStatusRow = content.statusRow
+        dismissUpdateStatus = content.dismissStatusButton
+        content.dismissStatusButton.target = self
+        content.dismissStatusButton.action = #selector(dismissUpdateResult)
         contentStack = content.contentStack
         taglineLabel = content.taglineLabel
         self.licensesButton = licensesButton
@@ -145,15 +164,30 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
     }
 
     private var updateButtonTitle: String {
-        localized(updates.state == .checking ? "Checking…" : "Check for Updates")
+        localized(manualState == .checking ? "Checking…" : "Check for Updates")
     }
 
     @objc private func updateButtonPressed() {
-        updates.check()
+        guard manualRequest == nil else { return }
+        let request = UUID()
+        manualRequest = request
+        manualState = .checking
+        refreshPresentation()
+        updates.check { [weak self] result in
+            guard let self, self.manualRequest == request else { return }
+            self.manualRequest = nil
+            self.manualState = .finished(result)
+            self.refreshPresentation()
+        }
+    }
+
+    @objc private func dismissUpdateResult() {
+        manualState = .idle
+        refreshPresentation()
     }
 
     private var statusText: String {
-        switch updates.state {
+        switch manualState {
         case .idle: return ""
         case .checking: return localized("Checking GitHub for updates…")
         case .finished(.upToDate): return localized("You’re up to date.")
@@ -172,7 +206,7 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
     }
 
     private var statusColor: NSColor {
-        switch updates.state {
+        switch manualState {
         case .finished(.failure): return .systemRed
         case .finished(.upToDate): return AppStyle.Color.success
         default: return .secondaryLabelColor

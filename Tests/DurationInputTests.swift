@@ -117,6 +117,20 @@ import SwiftUI
         stepper.sendAction(stepper.action, to: stepper.target); settle()
         try expect(model.selectedEndDate == base.addingTimeInterval(10_860), "The native stepper must add one minute to the selected time")
         try expect(preset.selectedSegment == -1, "A custom end time must clear the preset highlight")
+        try expect(preset.segmentDistribution == .fillEqually &&
+                   (0..<preset.segmentCount).map { preset.tag(forSegment: $0) } == [60, 180, 360, 540, 0],
+                   "The five equal segments must be ordered from one hour through indefinite")
+        preset.selectedSegment = 2
+        preset.sendAction(preset.action, to: preset.target); settle()
+        try expect(model.selectedEndDate == base.addingTimeInterval(6 * 3_600) && preset.selectedSegment == 2,
+                   "The six-hour segment must select a deadline exactly six hours from now")
+        preset.selectedSegment = 3
+        preset.sendAction(preset.action, to: preset.target); settle()
+        try expect(model.selectedEndDate == base.addingTimeInterval(9 * 3_600) && preset.selectedSegment == 3,
+                   "The nine-hour segment must select a deadline exactly nine hours from now")
+        model.selectEndTimePreset(300); settle()
+        try expect(model.selectedEndDate == base.addingTimeInterval(5 * 3_600) && preset.selectedSegment == -1,
+                   "A previously saved five-hour preset must retain its original duration")
         let withSeconds = base.addingTimeInterval(10_823)
         model.selectEndDate(withSeconds); settle()
         field.selectText(nil); window.makeFirstResponder(nil); settle()
@@ -128,7 +142,7 @@ import SwiftUI
         day.selectItem(withTitle: localized("Indefinitely")); day.sendAction(day.action, to: day.target); settle()
         try expect(model.selectedEndDate == nil && field.stringValue.isEmpty && day.title == localized("Indefinitely"),
                    "Choosing Indefinitely must clear the endpoint and display its explicit name")
-        try expect(preset.selectedSegment == 3, "Selecting indefinite in the menu must highlight the matching preset")
+        try expect(preset.selectedSegment == 4, "Selecting indefinite in the menu must highlight the matching preset")
         field.selectText(nil)
         let emptyEditor = window.fieldEditor(false, for: field) as! NSTextView
         emptyEditor.insertText("0", replacementRange: NSRange(location: 0, length: emptyEditor.string.utf16.count)); settle()

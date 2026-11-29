@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 
 @main struct SessionModelTests {
     static func main() {
@@ -105,7 +106,311 @@ import Foundation
                    "Both automation clients must report the thermal stop reason")
     }
 
+    private static func loginChangesOnlyReportProblems() throws {
+        let environment = try SessionTestEnvironment()
+        var status = SMAppService.Status.notRegistered
+        var needsApproval = false
+        var registrationFails = false
+        environment.loginItem = LoginItemController(
+            readStatus: { status },
+            register: {
+                if registrationFails { throw WakecupError(message: "Registration failed") }
+                status = needsApproval ? .requiresApproval : .enabled
+            },
+            unregister: { status = .notRegistered }, openSettings: {}
+        )
+        let model = environment.model()
+        model.setLoginEnabled(true)
+        try expect(model.loginEnabled && model.message == nil, "Enabling login at startup must stay quiet")
+        model.setLoginEnabled(false)
+        try expect(!model.loginEnabled && model.message == nil, "Disabling login at startup must stay quiet")
+
+        needsApproval = true
+        model.setLoginEnabled(true)
+        try expect(model.loginNeedsApproval && model.loginError == nil && model.message == nil,
+                   "Pending approval must still tell the user what to do")
+        status = .enabled
+        model.refreshLoginState()
+        try expect(model.loginEnabled && !model.loginNeedsApproval && model.message == nil,
+                   "Approval must dismiss the hint without replacing it with a success message")
+
+        registrationFails = true
+        model.setLoginEnabled(false)
+        model.setLoginEnabled(true)
+        try expect(!model.loginEnabled && model.loginError?.message.key == "Could not change login at startup: %@",
+                   "A registration failure must be recorded independently")
+        let previous = model.loginError?.sequence
+        model.setLoginEnabled(true)
+        try expect(model.loginError?.sequence != previous, "A repeated failure is a new notice")
+        registrationFails = false
+        needsApproval = false
+        model.setLoginEnabled(true)
+        try expect(model.loginEnabled && model.loginError == nil, "A successful retry must clear its earlier error")
+
+        model.message = "Wakecup stopped because the Mac is too hot."
+        model.setLoginEnabled(false)
+        try expect(model.message?.key == "Wakecup stopped because the Mac is too hot.",
+                   "A successful login change must preserve unrelated session feedback")
+        registrationFails = true
+        model.setLoginEnabled(true)
+        try expect(model.message?.key == "Wakecup stopped because the Mac is too hot." && model.loginError != nil,
+                   "A failed login change must preserve the session result")
+    }
+
+    private static func disablingThermalStopRequiresConsent() throws {
+        let environment = try SessionTestEnvironment()
+        let model = environment.model()
+        try expect(model.thermalStopLevel == .critical && model.requiresThermalStopConfirmation,
+                   "The default cutoff must stop at critical and require consent to disable")
+        model.setThermalStopLevel(.disabled)
+        try expect(model.thermalStopLevel == .critical, "A request without consent must leave the cutoff active")
+
+        model.setThermalStopLevel(.disabled, confirmation: .once)
+        try expect(model.thermalStopLevel == .disabled && model.requiresThermalStopConfirmation,
+                   "Confirming once must disable the cutoff without suppressing the next warning")
+        let reopened = environment.model()
+        try expect(reopened.thermalStopLevel == .disabled && reopened.requiresThermalStopConfirmation,
+                   "The confirmed setting must survive reopening")
+
+        model.editClosedLid(false)
+        environment.thermalState = .critical
+        model.start()
+        try expect(model.phase == .active && environment.assertionsActive,
+                   "A confirmed disabled cutoff must let a session start in a hot environment")
+        environment.checkTemperature()
+        model.tick()
+        try expect(model.phase == .active && environment.assertionsActive,
+                   "The background temperature check must honor the disabled cutoff")
+        model.setThermalStopLevel(.critical)
+        model.tick()
+        try expect(model.phase == .idle && !environment.assertionsActive,
+                   "Re-enabling the cutoff in a hot environment must release sleep assertions")
+
+        model.setThermalStopLevel(.disabled, confirmation: .remember)
+        model.setThermalStopLevel(.critical)
+        let remembered = environment.model()
+        try expect(!remembered.requiresThermalStopConfirmation, "The checkbox must persist after confirmation")
+        remembered.setThermalStopLevel(.disabled)
+        try expect(remembered.thermalStopLevel == .disabled, "Remembered consent must allow a later selection")
+    }
+
+    private static func automationRemembersThermalConsent() throws {
+        let environment = try SessionTestEnvironment()
+        let model = environment.model()
+        var automation = AutomationController(model: model, defaults: environment.defaults)
+        automation.mcpEnabled = true
+        let probe = automation.receive(.init(request: .init(action: .status), viaMCP: true))
+        let request = AutomationRequest(action: .setThermalStop, thermalStopLevel: .disabled)
+        let warning = automation.receive(.init(request: request, viaMCP: true, mcpSession: probe.mcpSession))
+        try expect(warning.outcome == .rejected && warning.code == "confirmation_required"
+                   && warning.status?.thermalStopLevel == .critical && model.requiresThermalStopConfirmation,
+                   "An unconfirmed MCP request must return the warning and leave the threshold unchanged")
+        var confirmed = request
+        confirmed.acceptThermalRisk = true
+        let applied = automation.receive(.init(request: confirmed, viaMCP: true, mcpSession: probe.mcpSession))
+        try expect(applied.outcome == .completed && !model.requiresThermalStopConfirmation,
+                   "Confirmation must save the threshold and remember consent")
+        let reopened = environment.model()
+        automation = AutomationController(model: reopened, defaults: environment.defaults)
+        _ = automation.receive(.init(request: .init(action: .setThermalStop, thermalStopLevel: .serious), viaMCP: false))
+        let retry = automation.receive(.init(request: request, viaMCP: false))
+        try expect(retry.outcome == .completed && retry.status?.thermalStopLevel == .disabled,
+                   "CLI must use the same saved confirmation after relaunch and a threshold change")
+    }
+
+    private static func thermalChangeFailureIsScopedToItsAttempt() throws {
+        let environment = try SessionTestEnvironment()
+        let model = environment.model()
+        model.editClosedLid(true)
+        model.start()
+        try environment.publish(.active)
+        model.tick()
+        guard let files = environment.sessions.last else { throw WakecupError(message: "Missing test session files") }
+        let control = try files.read("control.json", as: SessionControl.self)
+        try files.write("Unreadable test control", to: "control.json")
+        let failed = model.setThermalStopLevel(.disabled, confirmation: .remember)
+        guard case .rejected = failed else { throw WakecupError(message: "Expected the guardian write to fail") }
+        try expect(model.thermalStopLevel == .critical && !model.requiresThermalStopConfirmation
+                   && model.thermalChangeError != nil && model.settingsMessage == nil,
+                   "A failed change must preserve the applied cutoff and retain separately granted consent")
+        try files.write(control, to: "control.json")
+        let retried = model.setThermalStopLevel(.disabled)
+        guard case .completed = retried else { throw WakecupError(message: "Expected the guardian write to succeed") }
+        try expect(model.thermalStopLevel == .disabled && !model.requiresThermalStopConfirmation
+                   && model.thermalChangeError == nil, "A confirmed retry must clear only its own earlier error")
+    }
+
+    private static func thermalDraftUsesTheGeneralApplyAndCancel() throws {
+        let environment = try SessionTestEnvironment()
+        let model = environment.model()
+        model.editClosedLid(false)
+        model.start()
+        model.editThreshold(30)
+        model.selectThermalStopLevel(.serious) { _ in }
+        try expect(model.selectedThermalStopLevel == .serious && model.thermalStopLevel == .critical
+                   && model.hasSettingsDraft, "Thermal selection must join the draft")
+        model.selectThermalStopLevel(.disabled) { $0(nil) }
+        try expect(model.selectedThermalStopLevel == .serious && model.selectedThreshold == 30
+                   && model.requiresThermalStopConfirmation, "Cancelling the warning must preserve both existing drafts")
+        model.selectThermalStopLevel(.disabled) { $0(.once) }
+        try expect(model.selectedThermalStopLevel == .disabled && model.thermalStopLevel == .critical
+                   && model.requiresThermalStopConfirmation, "One-use consent must belong to the draft")
+        model.discardSettingsDraft()
+        try expect(model.selectedThermalStopLevel == .critical && model.selectedThreshold == 20
+                   && model.requiresThermalStopConfirmation, "Cancelling the common draft must restore both selections")
+        model.selectThermalStopLevel(.disabled) { $0(.once) }
+        model.applySettingsDraft()
+        try expect(model.thermalStopLevel == .disabled && model.requiresThermalStopConfirmation,
+                   "Apply must honor one-use consent without saving it")
+        model.selectThermalStopLevel(.critical) { _ in }
+        model.applySettingsDraft()
+        var pendingConsent: ((SessionModel.ThermalStopConfirmation?) -> Void)?
+        model.selectThermalStopLevel(.disabled) { pendingConsent = $0 }
+        try expect(pendingConsent != nil, "The warning must wait for a decision")
+        model.stop()
+        pendingConsent?(.once)
+        try expect(model.thermalStopLevel == .critical && !model.hasSettingsDraft,
+                   "A late confirmation must not change the cutoff after the session ends")
+        model.start()
+        let resumedDeadline = model.deadline
+        model.selectThermalStopLevel(.disabled) { $0(.remember) }
+        try expect(!model.requiresThermalStopConfirmation && model.thermalStopLevel == .critical,
+                   "The checkbox must persist immediately while the active threshold is unchanged")
+        model.discardSettingsDraft()
+        try expect(!model.requiresThermalStopConfirmation && model.thermalStopLevel == .critical,
+                   "Discarding a draft must keep remembered consent")
+        model.editThreshold(35)
+        model.selectThermalStopLevel(.disabled) { _ in }
+        model.applySettingsDraft()
+        try expect(model.thermalStopLevel == .disabled && model.threshold == 35 && model.deadline == resumedDeadline
+                   && !model.hasSettingsDraft, "One Apply must commit the threshold and other changes")
+    }
+
+    private static func pendingApplyProtectsTheThermalCutoffFromAutomation() throws {
+        for viaMCP in [false, true] {
+            let environment = try SessionTestEnvironment()
+            let model = environment.model()
+            let automation = AutomationController(model: model, defaults: environment.defaults)
+            automation.mcpEnabled = true
+            let session = automation.receive(.init(request: .init(action: .status), viaMCP: true)).mcpSession
+            func command(_ request: AutomationRequest) -> AutomationReply {
+                automation.receive(.init(request: request, viaMCP: viaMCP, mcpSession: viaMCP ? session : nil))
+            }
+            model.editClosedLid(true)
+            model.start()
+            try environment.publish(.active)
+            model.tick()
+            model.editThreshold(30)
+            model.selectThermalStopLevel(.serious) { _ in }
+            model.applySettingsDraft()
+            let files = environment.sessions.last!
+            let update = try files.read("control.json", as: SessionControl.self).update!
+            let busy = command(.init(action: .setThermalStop, thermalStopLevel: .disabled, acceptThermalRisk: true))
+            try expect(busy.outcome == .rejected && busy.status?.settingsApplying == true
+                       && busy.status?.thermalStopLevel == .critical && !model.requiresThermalStopConfirmation,
+                       "A competing thermal command must preserve the cutoff while recording explicit consent")
+            try expect(command(.init(action: .status)).outcome == .completed,
+                       "Status must respond during the pending settings change")
+            try environment.publishSettings(revision: update.revision, mode: .battery, threshold: 30, deadline: 4_600)
+            model.tick()
+            let retry = command(.init(action: .setThermalStop, thermalStopLevel: .disabled))
+            try expect(retry.outcome == .completed && retry.status?.thermalStopLevel == .disabled,
+                       "The retry must be applied after the pending draft, with saved consent")
+        }
+    }
+
+    private static func pendingLidRestartProtectsTheThermalCutoffFromAutomation() throws {
+        let environment = try SessionTestEnvironment()
+        let model = environment.model()
+        let automation = AutomationController(model: model, defaults: environment.defaults)
+        model.editClosedLid(false)
+        model.start()
+        model.editClosedLid(true)
+        model.selectThermalStopLevel(.serious) { _ in }
+        model.applySettingsDraft()
+        let busy = automation.receive(.init(request: .init(action: .setThermalStop, thermalStopLevel: .critical), viaMCP: false))
+        try expect(model.isRestarting && busy.outcome == .rejected && busy.status?.phase == "restarting",
+                   "Even a write matching the old value must wait for the lid restart")
+        let stop = automation.receive(.init(request: .init(action: .stop), viaMCP: false))
+        try expect(stop.outcome == .pending && model.phase == .stopping,
+                   "Stop must remain available during a lid restart")
+        try environment.publish(.stopped, restored: true)
+        model.tick()
+        try expect(model.phase == .idle && model.thermalStopLevel == .critical,
+                   "A cancelled lid restart must not apply its thermal draft")
+    }
+
+    private static func cancellingSettingsInvalidatesPendingThermalConfirmation() throws {
+        let environment = try SessionTestEnvironment()
+        let model = environment.model()
+        model.editClosedLid(false)
+        model.start()
+        model.editThreshold(30)
+        var respond: ((SessionModel.ThermalStopConfirmation?) -> Void)?
+        model.selectThermalStopLevel(.disabled) { respond = $0 }
+        model.discardSettingsDraft()
+        respond?(.remember)
+        try expect(!model.hasSettingsDraft && model.selectedThermalStopLevel == .critical && model.requiresThermalStopConfirmation,
+                   "Late confirmation must not recreate or remember the discarded selection")
+    }
+
+    private static func finishingSessionRetainsInterruptedThermalResult() throws {
+        let environment = try SessionTestEnvironment()
+        let model = environment.model()
+        model.editClosedLid(false)
+        model.start()
+        model.editThreshold(45)
+        model.selectThermalStopLevel(.serious) { _ in }
+        environment.power = PowerState(onAC: false, percent: 40)
+        model.applySettingsDraft()
+        let result = model.sessionNotice?.message.text(using: { $0 }) ?? ""
+        try expect(model.phase == .idle && model.thermalStopLevel == .critical && model.threshold == 45
+                   && model.partialSettingsIssue != nil && result.contains("battery reached")
+                   && result.contains("Wakecup stopped before the thermal cutoff could change."),
+                   "The stop notification must retain the interrupted thermal change")
+    }
+
+    private static func restoringSleepRetainsInterruptedThermalResult() throws {
+        let environment = try SessionTestEnvironment()
+        let model = environment.model()
+        model.editClosedLid(true)
+        model.start()
+        try environment.publish(.active)
+        model.tick()
+        model.editThreshold(45)
+        model.selectThermalStopLevel(.serious) { _ in }
+        model.applySettingsDraft()
+        let files = environment.sessions.last!
+        let update = try files.read("control.json", as: SessionControl.self).update!
+        var status = SessionStatus(phase: .restoring, helperPID: 4242, phaseChangedAt: environment.time,
+            ownsSleepChange: true, sleepRestored: false, settingsRevision: update.revision,
+            powerMode: .battery, threshold: 45)
+        let reason = "заряд достиг порога 45%"
+        status.setTermination(.init(code: .powerRestriction, text: reason))
+        try files.write(status, to: "status.json")
+        model.tick()
+        try expect(model.phase == .stopping, "The guardian must still be restoring sleep")
+        status.phase = .stopped
+        status.sleepRestored = true
+        try files.write(status, to: "status.json")
+        model.tick()
+        let result = model.sessionNotice?.message.text(using: { $0 }) ?? ""
+        try expect(model.phase == .idle && model.thermalStopLevel == .critical && model.partialSettingsIssue != nil
+                   && result.contains("battery reached") && result.contains("before the thermal cutoff could change"),
+                   "The stop notification must retain the thermal result across sleep restoration")
+    }
+
     private static func run() throws {
+        try pendingApplyProtectsTheThermalCutoffFromAutomation()
+        try pendingLidRestartProtectsTheThermalCutoffFromAutomation()
+        try restoringSleepRetainsInterruptedThermalResult()
+        try cancellingSettingsInvalidatesPendingThermalConfirmation()
+        try finishingSessionRetainsInterruptedThermalResult()
+        try thermalDraftUsesTheGeneralApplyAndCancel()
+        try thermalChangeFailureIsScopedToItsAttempt()
+        try automationRemembersThermalConsent()
+        try loginChangesOnlyReportProblems()
+        try disablingThermalStopRequiresConsent()
         let suite = "WakecupModelTest-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
@@ -209,6 +514,7 @@ private final class SessionTestEnvironment {
     var authorizationCancellations = 0
     var sessions: [SessionFiles] = []
     var authorizationLaunchError: WakecupError?
+    var loginItem = LoginItemController(readStatus: { .notRegistered }, register: {}, unregister: {}, openSettings: {})
 
     init() throws {
         defaults = UserDefaults(suiteName: suite)!
@@ -248,7 +554,7 @@ private final class SessionTestEnvironment {
             startHelper: { files, restoreOnly, completion in
                 self.helperRequests.append((files.url.path, restoreOnly))
                 self.helperReplies.append(completion)
-            }, loginItem: LoginItemController(readStatus: { .notRegistered }, register: {}, unregister: {}, openSettings: {}),
+            }, loginItem: loginItem,
             scheduleTicks: { _ in {} }, readLidClosed: { self.lidIsClosed },
             guardianIsRunning: { _ in self.guardianRunning })
         operations.readThermalState = { self.thermalState }
@@ -461,7 +767,7 @@ private extension SessionModelTests {
         model.discardSettingsDraft()
         let status = command(.init(action: .status))
         try expect(status.status?.settingsPartiallyApplied == true
-                   && status.status?.message == "Brightness restoration refused. Retry only the display change.",
+                   && status.status?.message == "Brightness restoration refused. Retry only the settings that did not change.",
                    "Status must report the partial change even after the panel closes")
         let cancel = command(.init(action: .cancelBlackout), session: session)
         try expect(cancel.outcome == .completed && cancel.message == nil,
@@ -1368,6 +1674,7 @@ private extension SessionModelTests {
         let originalConfig = try files.read("configuration.json", as: SessionConfiguration.self)
         let originalAssertions = environment.assertionDisplays
         model.selectDisplayMode(.keepOn)
+        model.selectThermalStopLevel(.serious) { _ in }
         model.editThreshold(30)
         model.editAllowBattery(false)
         model.applySettingsDraft()
@@ -1377,6 +1684,10 @@ private extension SessionModelTests {
             "One request must carry both power edits and keep the confirmed policy until acknowledgement")
         try expect(model.displayMode == .mayTurnOff && environment.assertionDisplays == originalAssertions,
             "The display change must wait for the guardian")
+        let stagedControl = try files.read("control.json", as: SessionControl.self)
+        try expect(model.thermalStopLevel == .critical && model.selectedThermalStopLevel == .serious
+                   && stagedControl.thermalStopLevel == nil,
+                   "The thermal change must wait in the same draft while the guardian processes the request")
         try environment.publishSettings(revision: 0, mode: .battery, threshold: 20, deadline: 4_600)
         model.tick()
         try expect(model.settingsApplying && model.selectedThreshold == 30 && !model.selectedAllowBattery,
@@ -1389,6 +1700,8 @@ private extension SessionModelTests {
             "A rejected update must show the error and retain the draft with the confirmed policy still effective")
         try expect(model.displayMode == .mayTurnOff && model.displayModeDraft == .keepOn
             && environment.assertionDisplays == originalAssertions, "Rejection must leave the display change unapplied")
+        try expect(model.thermalStopLevel == .critical && model.selectedThermalStopLevel == .serious,
+                   "Rejecting the request must preserve the applied thermal cutoff and keep the draft")
         model.editAllowBattery(true)
         model.editThreshold(35)
         model.applySettingsDraft()
@@ -1401,6 +1714,9 @@ private extension SessionModelTests {
         try expect(!model.hasSettingsDraft && model.displayMode == .keepOn
             && environment.assertionDisplays == originalAssertions + [true],
             "An accepted revision must apply the staged display change once")
+        let appliedControl = try files.read("control.json", as: SessionControl.self)
+        try expect(model.thermalStopLevel == .serious && appliedControl.thermalStopLevel == .serious
+                   && appliedControl.update == retry, "Applying the cutoff must preserve the acknowledged control update")
         try expect(try files.read("configuration.json", as: SessionConfiguration.self) == originalConfig,
             "Live settings must leave immutable guardian configuration unchanged")
         try expect(environment.authorizationRequests == [false] && environment.helperRequests.isEmpty

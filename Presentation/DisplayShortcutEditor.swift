@@ -61,6 +61,7 @@ final class DisplayShortcutCaptureBox: NSBox {
     private var heldModifiers: UInt32 = 0
     private var previewModifiers: UInt32 = 0
     private var captureError: String?
+    private var saveError: String?
     private var displayedConflict: DisplayShortcutConflict?
     private var draftIsValid = true
     private var registrationConflict = false
@@ -115,6 +116,9 @@ final class DisplayShortcutCaptureBox: NSBox {
         captureContent.translatesAutoresizingMaskIntoConstraints = false
         captureBox.contentView!.addSubview(captureContent)
         feedback.label.identifier = NSUserInterfaceItemIdentifier("WakecupDisplayShortcutError")
+        feedback.dismissButton.target = self
+        feedback.dismissButton.action = #selector(dismissSaveError)
+        feedback.dismissButton.identifier = NSUserInterfaceItemIdentifier("WakecupDismissShortcutError")
         for button in [clearButton, cancelButton, saveButton] {
             AppStyle.configureCompactButton(button)
             button.target = self
@@ -243,10 +247,12 @@ final class DisplayShortcutCaptureBox: NSBox {
         let candidate = DisplayShortcut(keyCode: UInt32(event.keyCode), modifiers: modifiers)
         guard candidate.isValid else {
             draftIsValid = false
+            saveError = nil
             showError(localized("display.shortcut.invalid"))
             return nil
         }
         draft = candidate
+        saveError = nil
         displayedConflict = checkConflict(candidate)
         registrationConflict = false
         previewModifiers = 0
@@ -260,6 +266,7 @@ final class DisplayShortcutCaptureBox: NSBox {
         guard !didFinish else { return }
         guard canEdit() else { showError(localized("display.shortcut.locked")); return }
         draft = nil
+        saveError = nil
         displayedConflict = nil
         registrationConflict = false
         heldModifiers = 0; previewModifiers = 0; captureError = nil; draftIsValid = true
@@ -270,6 +277,7 @@ final class DisplayShortcutCaptureBox: NSBox {
         guard canEdit() else { showError(localized("display.shortcut.locked")); return }
         refresh()
         guard saveButton.isEnabled else { return }
+        saveError = nil
         do {
             try save(draft, displayedConflict)
             savedSuccessfully = true
@@ -283,8 +291,14 @@ final class DisplayShortcutCaptureBox: NSBox {
             captureError = nil
             refresh()
         } catch {
-            showError(localized(error.localizedDescription))
+            saveError = localized(error.localizedDescription)
+            refresh()
         }
+    }
+
+    @objc private func dismissSaveError() {
+        saveError = nil
+        refresh()
     }
     @objc func cancelPressed() { complete() }
     func windowShouldClose(_ sender: NSWindow) -> Bool { complete(); return false }
@@ -320,6 +334,8 @@ final class DisplayShortcutCaptureBox: NSBox {
             showFeedback(localized("display.shortcut.conflict"))
         } else if systemConflict {
             showFeedback(localized("display.shortcut.systemConflict"))
+        } else if let saveError {
+            feedback.show(saveError, detail: nil, style: .error, dismissTitle: localized("Dismiss message"))
         } else if let warning {
             showFeedback(warning.title, detail: warning.detail, style: .warning)
         } else if requiresShortcut {

@@ -5,11 +5,34 @@ import Combine
 final class SessionModel: ObservableObject {
     @Published var phase: AppSessionPhase = .idle {
         didSet {
-            if phase != oldValue { pendingDisplayModeSelection = nil }
+            if phase != oldValue {
+                pendingDisplayModeSelection = nil
+                thermalSelectionRequest = nil
+            }
             display.setShortcutSessionActive(phase == .active)
         }
     }
-    @Published var message: SessionMessage?
+    struct OperationNotice {
+        let sequence: Int
+        let message: SessionMessage
+    }
+
+    private var noticeSequence = 0
+    private(set) var sessionNotice: OperationNotice?
+    private(set) var settingsNotice: OperationNotice?
+    private(set) var displayNotice: OperationNotice?
+    @Published private(set) var loginError: OperationNotice?
+    @Published private(set) var thermalChangeError: SessionMessage?
+
+    private func operationNotice(_ message: SessionMessage?) -> OperationNotice? {
+        guard let message else { return nil }
+        noticeSequence += 1
+        return OperationNotice(sequence: noticeSequence, message: message)
+    }
+
+    @Published var message: SessionMessage? {
+        didSet { sessionNotice = operationNotice(message) }
+    }
     @Published var now: TimeInterval
     @Published var power: PowerState?
     @Published private(set) var closedLid = true { didSet { saveOptions() } }
@@ -21,6 +44,7 @@ final class SessionModel: ObservableObject {
     var isBacklightOff: Bool { display.isBacklightOff }
     var keepDisplayOn: Bool { display.mode.keepsDisplayOn }
     var displayControlError: SessionMessage? { display.error ?? display.shortcutRegistrationError }
+    var displayShortcutRegistrationError: SessionMessage? { display.shortcutRegistrationError }
     var priorityStopMessage: SessionMessage? {
         if needsRecovery && !busy { return message }
         guard let message, message.key == Self.thermalStopNotice.key else { return nil }
@@ -44,19 +68,33 @@ final class SessionModel: ObservableObject {
     @Published private var displaySettingsApplying = false
     var settingsApplying: Bool { liveSettingsApplying || displaySettingsApplying }
     @Published private var powerDraft: PowerDraft?
-    @Published private var closedLidDraft: Bool?
+    @Published private var thermalDraft: ThermalChange?
+    var selectedThermalStopLevel: ThermalStopLevel { thermalDraft?.level ?? thermalStopLevel }
+    @Published private var closedLidDraft: Bool? {
+        didSet { draftLidClosed = closedLidDraft == nil ? nil : operations.readLidClosed() }
+    }
+    private var draftLidClosed: Bool?
+    var closedLidChangeBlocked: Bool {
+        phase == .active && closedLidDraft != nil && draftLidClosed != false
+    }
+    var draftPowerRestriction: PowerRestriction? {
+        guard phase == .active, closedLidDraft != nil else { return nil }
+        return powerRestriction(power, mode: selectedAllowBattery ? .battery : .ac, threshold: Int(selectedThreshold))
+    }
     var selectedClosedLid: Bool { closedLidDraft ?? closedLid }
     var selectedAllowBattery: Bool { powerDraft?.allowBattery ?? allowBattery }
     var selectedThreshold: Double { powerDraft?.threshold ?? threshold }
     var hasSettingsDraft: Bool {
-        durationEditDirty || displayModeDraft != nil || powerDraft != nil || closedLidDraft != nil
+        durationEditDirty || displayModeDraft != nil || powerDraft != nil || closedLidDraft != nil || thermalDraft != nil
     }
     var showsSettingsActions: Bool { hasSettingsDraft && (phase == .active || isRestarting) }
     var canApplySettingsDraft: Bool {
         phase == .active && hasSettingsDraft && canEditSettingsDraft && durationInputIsValid && !display.transitioning
     }
     var canEditSettingsDraft: Bool { canEditSessionSettings && !settingsApplying }
-    @Published private(set) var settingsMessage: SessionMessage?
+    @Published private(set) var settingsMessage: SessionMessage? {
+        didSet { settingsNotice = operationNotice(settingsMessage) }
+    }
     @Published private(set) var isRestarting = false
     @Published private(set) var allowBattery = true { didSet { saveOptions() } }
     @Published private(set) var threshold = 20.0 { didSet { saveOptions() } }
@@ -71,6 +109,7 @@ final class SessionModel: ObservableObject {
     private let helper: PrivilegedHelperController
     private var helperObservation: AnyCancellable?
     private var displayObservation: AnyCancellable?
+    private var displayErrorObservation: AnyCancellable?
     private var usingInstalledHelper = false
     var waitingForPassword: Bool { phase == .authorizing && !usingInstalledHelper }
     var canSelectHelperMode: Bool { !statusPhase.showsProgress && !isRestarting && !helper.working }
@@ -195,6 +234,7 @@ final class SessionModel: ObservableObject {
         let sentAt: TimeInterval
         let duration: EndTimeSelection.Choice?
         let display: DisplayMode?
+        let thermal: ThermalChange?
         let appliesPanelDraft: Bool
     }
     private struct RestartRequest {
@@ -203,6 +243,7 @@ final class SessionModel: ObservableObject {
         var power: PowerDraft? = nil
         var duration: EndTimeSelection.Choice? = nil
         var display: DisplayMode? = nil
+        var thermal: ThermalChange? = nil
         var appliesPanelDraft = false
     }
     private struct StartSettings {
@@ -218,6 +259,8 @@ final class SessionModel: ObservableObject {
         return issue
     }
     private var pendingSettings: PendingSettings?
+    private var interruptedSettingsAtStop: SessionMessage?
+    private var thermalSelectionRequest: UUID?
     private var nextSettingsRevision: UInt64 = 0
     private var restartRequest: RestartRequest?
     private var guardianExitWaitSince: TimeInterval?
@@ -242,6 +285,9 @@ final class SessionModel: ObservableObject {
     var startPowerRestriction: PowerRestriction? {
         guard !busy, !needsRecovery else { return nil }
         return powerRestriction(power, mode: allowBattery ? .battery : .ac, threshold: Int(threshold))
+    }
+    var startThermalRestricted: Bool {
+        !busy && !needsRecovery && thermalStopLevel.reached(by: operations.readThermalState())
     }
     var remaining: Int? { deadline.map { max(0, Int(ceil($0 - now))) } }
     var endDate: Date? {
@@ -399,6 +445,10 @@ final class SessionModel: ObservableObject {
         showInMenuBar = defaults.object(forKey: "showInMenuBar") as? Bool ?? true
         helperObservation = helperStatuses.dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }
         displayObservation = display.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        displayErrorObservation = display.$error.sink { [weak self] error in
+            guard let self else { return }
+            self.displayNotice = self.operationNotice(error)
+        }
         refreshLoginState()
         canPersist = true
         display.shortcutPressed = { [weak self] in self?.handleDisplayShortcut() }
@@ -412,18 +462,89 @@ final class SessionModel: ObservableObject {
         cancelTicks?()
     }
 
-    func setThermalStopLevel(_ level: ThermalStopLevel) {
-        guard level != thermalStopLevel else { return }
+    enum ThermalStopConfirmation { case once, remember }
+
+    private struct ThermalChange {
+        let level: ThermalStopLevel
+        let confirmation: ThermalStopConfirmation?
+    }
+
+    private static let thermalStopWarningDismissedKey = "thermalStopWarningDismissed"
+
+    var requiresThermalStopConfirmation: Bool {
+        !defaults.bool(forKey: Self.thermalStopWarningDismissedKey)
+    }
+
+    func selectThermalStopLevel(_ level: ThermalStopLevel,
+                                confirm: (@escaping (ThermalStopConfirmation?) -> Void) -> Void) {
+        guard canEditSettingsDraft, level != selectedThermalStopLevel else { return }
+        thermalSelectionRequest = nil
+        if level == .disabled, thermalStopLevel != .disabled, requiresThermalStopConfirmation {
+            let request = UUID()
+            thermalSelectionRequest = request
+            let selection = selectedThermalStopLevel
+            let currentSession = configuration?.id
+            let currentPhase = phase
+            confirm { [weak self] confirmation in
+                guard let self, self.thermalSelectionRequest == request else { return }
+                self.thermalSelectionRequest = nil
+                guard let confirmation else { return }
+                self.rememberThermalConsent(confirmation)
+                guard self.canEditSettingsDraft, self.phase == currentPhase, self.configuration?.id == currentSession,
+                      self.selectedThermalStopLevel == selection else { return }
+                self.editThermalStopLevel(level, confirmation: confirmation)
+            }
+        } else {
+            editThermalStopLevel(level, confirmation: nil)
+        }
+    }
+
+    private func editThermalStopLevel(_ level: ThermalStopLevel, confirmation: ThermalStopConfirmation?) {
+        if phase == .active {
+            thermalChangeError = nil
+            settingsMessage = nil
+            thermalDraft = level == thermalStopLevel ? nil : ThermalChange(level: level, confirmation: confirmation)
+            syncBacklightCountdown()
+        } else {
+            setThermalStopLevel(level, confirmation: confirmation)
+        }
+    }
+
+    private func rememberThermalConsent(_ confirmation: ThermalStopConfirmation?) {
+        guard confirmation == .remember, requiresThermalStopConfirmation else { return }
+        defaults.set(true, forKey: Self.thermalStopWarningDismissedKey)
+    }
+
+    @discardableResult
+    func setThermalStopLevel(_ level: ThermalStopLevel, confirmation: ThermalStopConfirmation? = nil,
+                             showsLocalError: Bool = true) -> SessionOperationResult {
+        if level == .disabled { rememberThermalConsent(confirmation) }
+        guard pendingSettings?.thermal == nil, restartRequest?.thermal == nil else {
+            return .rejected("The thermal cutoff change is already being applied. Try again when it finishes.")
+        }
+        thermalChangeError = nil
+        guard level != thermalStopLevel else { return .completed }
+        if level == .disabled && requiresThermalStopConfirmation && confirmation == nil {
+            return .confirmationRequired
+        }
         do {
             if !recovering && (phase == .active || phase == .authorizing) {
                 try resources.setThermalLevel(level)
             }
             thermalStopLevel = level
             defaults.set(level.rawValue, forKey: "thermalStopLevel")
+            if thermalDraft?.level == level { thermalDraft = nil }
+            return .completed
+        } catch is SessionTermination {
+            return .rejected(Self.thermalStopNotice)
         } catch {
-            settingsMessage = Self.settingsFailure
+            let issue: SessionMessage = "Could not change the thermal cutoff."
+            if showsLocalError { thermalChangeError = issue }
+            return .rejected(issue)
         }
     }
+
+    func dismissThermalChangeError() { thermalChangeError = nil }
 
     var endTimeIssue: EndTimeSelection.Issue? {
         if unresolvedEndDay != nil { return .nonexistentTime }
@@ -518,17 +639,23 @@ final class SessionModel: ObservableObject {
 
     func discardSettingsDraft() {
         guard !settingsApplying, !isRestarting else { return }
+        thermalSelectionRequest = nil
         clearEndTimeInputError()
         durationEditDirty = false
         discardDisplayModeDraft()
         powerDraft = nil
         closedLidDraft = nil
+        thermalDraft = nil
         settingsMessage = nil
         syncBacklightCountdown()
     }
 
     func applySettingsDraft() {
         guard canApplySettingsDraft else { return }
+        if thermalDraft != nil, let deadline, operations.now() >= deadline {
+            tick()
+            return
+        }
         defer { syncBacklightCountdown() }
         settingsResult = nil
         settingsMessage = nil
@@ -542,26 +669,29 @@ final class SessionModel: ObservableObject {
             targetDeadline = deadline
         }
         _ = applySessionChanges(closedLid: closedLidDraft, power: powerDraft, deadline: targetDeadline,
-                            duration: duration, display: proposedDisplay, appliesPanelDraft: true)
+                            duration: duration, display: proposedDisplay, thermal: thermalDraft, appliesPanelDraft: true)
     }
 
     private func applySessionChanges(closedLid: Bool?, power: PowerDraft?, deadline targetDeadline: TimeInterval?,
                                      duration: EndTimeSelection.Choice?, display: DisplayMode?,
-                                     appliesPanelDraft: Bool = false) -> SessionOperationResult {
+                                     thermal: ThermalChange? = nil, appliesPanelDraft: Bool = false) -> SessionOperationResult {
         if let closedLid {
             let targetPower = power ?? currentPowerSettings
             // A restart must be able to start under the proposed power policy.
             let latestPower = operations.readPower()
             if let restriction = powerRestriction(latestPower, mode: targetPower.mode, threshold: Int(targetPower.threshold)) {
-                return rejectSettings(SessionMessage(reason: restriction.reason))
+                self.power = latestPower
+                return rejectSettings(SessionMessage(reason: restriction.reason), showsResult: !appliesPanelDraft)
             }
             return restartClosedLid(closedLid, request: RestartRequest(previousClosedLid: self.closedLid,
-                deadline: targetDeadline, power: power, duration: duration, display: display, appliesPanelDraft: appliesPanelDraft))
+                deadline: targetDeadline, power: power, duration: duration, display: display, thermal: thermal,
+                appliesPanelDraft: appliesPanelDraft))
         } else if power != nil || duration != nil {
             return submitSettings(power: power ?? currentPowerSettings, deadline: targetDeadline, duration: duration,
-                                  display: display, appliesPanelDraft: appliesPanelDraft)
-        } else if let display {
-            return applySettingsDisplay(display, appliesPanelDraft: appliesPanelDraft)
+                                  display: display, thermal: thermal, appliesPanelDraft: appliesPanelDraft)
+        }
+        if thermal != nil || display != nil {
+            return applyAdditionalSettings(thermal: thermal, display: display, appliesPanelDraft: appliesPanelDraft)
         }
         return .completed
     }
@@ -610,15 +740,16 @@ final class SessionModel: ObservableObject {
     private static let settingsFailure: SessionMessage = "Could not apply settings. The current settings remain active."
 
     @discardableResult
-    private func rejectSettings(_ issue: SessionMessage) -> SessionOperationResult {
+    private func rejectSettings(_ issue: SessionMessage, showsResult: Bool = true) -> SessionOperationResult {
         settingsMessage = issue
+        if !showsResult { settingsNotice = nil }
         let result = SessionOperationResult.rejected(issue)
         settingsResult = result
         return result
     }
 
     private func submitSettings(power: PowerDraft, deadline targetDeadline: TimeInterval?,
-                                duration: EndTimeSelection.Choice?, display: DisplayMode?,
+                                duration: EndTimeSelection.Choice?, display: DisplayMode?, thermal: ThermalChange?,
                                 appliesPanelDraft: Bool) -> SessionOperationResult {
         guard phase == .active, pendingSettings == nil, let config = configuration,
               nextSettingsRevision < UInt64.max else { return rejectSettings(Self.settingsFailure) }
@@ -639,7 +770,7 @@ final class SessionModel: ObservableObject {
             control = candidate
             nextSettingsRevision = revision
             pendingSettings = PendingSettings(update: update, sentAt: time, duration: duration,
-                                              display: display, appliesPanelDraft: appliesPanelDraft)
+                                              display: display, thermal: thermal, appliesPanelDraft: appliesPanelDraft)
             liveSettingsApplying = true
             settingsResult = .pending()
             if !config.closedLid { tick() }
@@ -668,12 +799,15 @@ final class SessionModel: ObservableObject {
                 if pending.appliesPanelDraft { durationEditDirty = false }
             }
             saveOptions()
-            if let mode = pending.display {
-                if phase == .active, status.phase == .active {
-                    _ = applySettingsDisplay(mode, afterOtherChanges: true, appliesPanelDraft: pending.appliesPanelDraft)
-                } else {
-                    settingsResult = .partiallyApplied(Self.displayChangeInterrupted)
-                }
+            if phase == .active, status.phase == .active {
+                _ = applyAdditionalSettings(thermal: pending.thermal, display: pending.display, afterOtherChanges: true,
+                                            appliesPanelDraft: pending.appliesPanelDraft)
+            } else if pending.thermal != nil || pending.display != nil {
+                let issue: SessionMessage = pending.thermal == nil ? Self.displayChangeInterrupted
+                    : "Wakecup stopped before the thermal cutoff could change."
+                interruptedSettingsAtStop = issue
+                settingsNotice = operationNotice(issue)
+                settingsResult = .partiallyApplied(issue)
             }
         }
     }
@@ -687,8 +821,10 @@ final class SessionModel: ObservableObject {
 
     private func restartClosedLid(_ enabled: Bool, request: RestartRequest) -> SessionOperationResult {
         guard canChangeClosedLid else { return rejectSettings(Self.settingsFailure) }
-        guard operations.readLidClosed() == false else {
-            return rejectSettings("Open the lid before changing closed-lid mode.")
+        let lidClosed = operations.readLidClosed()
+        draftLidClosed = lidClosed
+        guard lidClosed == false else {
+            return rejectSettings("Open the lid before changing closed-lid mode.", showsResult: !request.appliesPanelDraft)
         }
         if enabled {
             guard !(helper.selected && helper.checking) else {
@@ -743,8 +879,10 @@ final class SessionModel: ObservableObject {
         reconcilePowerDraft(previous: previousPower, appliesPanelDraft: restart?.appliesPanelDraft == true)
         if let start, start.display != displayMode {
             display.setMode(start.display, running: true, now: operations.now(), assertionsAlreadyApplied: true)
-        } else if let mode = restart?.display {
-            _ = applySettingsDisplay(mode, afterOtherChanges: true, appliesPanelDraft: restart?.appliesPanelDraft == true)
+        } else if let restart, restart.thermal != nil || restart.display != nil {
+            _ = applyAdditionalSettings(thermal: restart.thermal, display: restart.display, afterOtherChanges: true,
+                                        appliesPanelDraft: restart.appliesPanelDraft)
+            if restart.display == nil { display.activateIfConfigured(at: operations.now()) }
         } else {
             if wasRestarting { settingsResult = .completed }
             display.activateIfConfigured(at: operations.now())
@@ -754,6 +892,31 @@ final class SessionModel: ObservableObject {
             clearEndTimeInputError()
             durationEditDirty = false
         }
+    }
+
+    private func applyAdditionalSettings(thermal: ThermalChange?, display: DisplayMode?,
+                                         afterOtherChanges: Bool = false, appliesPanelDraft: Bool) -> SessionOperationResult {
+        var changed = afterOtherChanges
+        if let thermal {
+            let previous = thermalStopLevel
+            let result = setThermalStopLevel(thermal.level, confirmation: thermal.confirmation, showsLocalError: false)
+            switch result {
+            case .completed:
+                changed = changed || thermalStopLevel != previous
+            case .rejected(let issue):
+                if !changed { return rejectSettings(issue) }
+                settingsMessage = issue
+                settingsResult = .partiallyApplied(issue)
+                return .partiallyApplied(issue)
+            default:
+                return result
+            }
+        }
+        if let display {
+            return applySettingsDisplay(display, afterOtherChanges: changed, appliesPanelDraft: appliesPanelDraft)
+        }
+        settingsResult = .completed
+        return .completed
     }
 
     private func applySettingsDisplay(_ mode: DisplayMode, afterOtherChanges: Bool = false,
@@ -794,6 +957,9 @@ final class SessionModel: ObservableObject {
             if appliesPanelDraft {
                 settingsMessage = issue
                 syncBacklightCountdown()
+            } else if afterOtherChanges {
+                settingsNotice = operationNotice(issue)
+                objectWillChange.send()
             }
             recorded = afterOtherChanges ? .partiallyApplied(issue) : outcome
         default:
@@ -931,6 +1097,7 @@ final class SessionModel: ObservableObject {
             throw WakecupError(message: SessionMessage(reason: restriction.reason).text(using: { $0 }))
         }
         settingsResult = nil
+        message = nil
         beginStart(restart: nil, candidate: candidate)
         switch phase {
         case .active: return .completed
@@ -982,6 +1149,7 @@ final class SessionModel: ObservableObject {
             statusReadFailedAt = nil
             pendingError = nil
             pendingSettings = nil
+            interruptedSettingsAtStop = nil
             liveSettingsApplying = false
             nextSettingsRevision = 0
             display.clearError()
@@ -1085,6 +1253,7 @@ final class SessionModel: ObservableObject {
     }
 
     func tick() {
+        if closedLidDraft != nil { draftLidClosed = operations.readLidClosed() }
         now = operations.now()
         power = operations.readPower()
         display.checkBacklight()
@@ -1342,6 +1511,7 @@ final class SessionModel: ObservableObject {
         displayModeDraft = nil
         powerDraft = nil
         closedLidDraft = nil
+        thermalDraft = nil
         pendingSettings = nil
         liveSettingsApplying = false
         display.clearError()
@@ -1368,13 +1538,15 @@ final class SessionModel: ObservableObject {
         } else {
             notice = status.reason.isEmpty ? "Session ended." : SessionMessage("Session ended: %@.", arguments: [status.reason])
         }
+        let finalNotice = notice.map { includingInterruptedSettings(in: $0) }
+        interruptedSettingsAtStop = nil
         if wasApplying {
-            rejectSettings(notice ?? settingsMessage ?? Self.settingsFailure)
+            rejectSettings(finalNotice ?? settingsMessage ?? Self.settingsFailure)
             message = nil
         } else {
             // A pending display change reports its outcome when brightness restoration finishes.
             if case .pending = settingsResult, !display.transitioning { settingsResult = nil }
-            message = notice
+            message = finalNotice
         }
         if status.sleepRestored, let files { discardFinishedFiles(files) }
         restoreSavedEndTime()
@@ -1386,13 +1558,21 @@ final class SessionModel: ObservableObject {
         display.finish { [resources] in resources.end(id: id) }
     }
 
+    private func includingInterruptedSettings(in message: SessionMessage) -> SessionMessage {
+        guard let interruptedSettingsAtStop else { return message }
+        return message.appending(interruptedSettingsAtStop)
+    }
+
     private func fail(_ text: SessionMessage, requiresSleepConfirmation: Bool = false) {
+        let notice = includingInterruptedSettings(in: text)
+        if interruptedSettingsAtStop == nil { settingsResult = nil }
+        interruptedSettingsAtStop = nil
         displaySettingsApplying = false
-        settingsResult = nil
         pendingStart = nil
         let wasApplying = liveSettingsApplying || isRestarting
         powerDraft = nil
         closedLidDraft = nil
+        thermalDraft = nil
         if isRestarting { restoreSavedEndTime() }
         displayModeDraft = nil
         if let restart = restartRequest { closedLid = restart.previousClosedLid }
@@ -1406,8 +1586,8 @@ final class SessionModel: ObservableObject {
         helperRequestID = nil
         needsRecovery = needsRecovery || requiresSleepConfirmation || (lastStatus?.ownsSleepChange == true && lastStatus?.sleepRestored != true)
         phase = .failed
-        if wasApplying { rejectSettings(text) }
-        message = wasApplying ? nil : text
+        if wasApplying { rejectSettings(notice) }
+        message = wasApplying ? nil : notice
         statusDidChange?()
     }
 
@@ -1548,11 +1728,9 @@ final class SessionModel: ObservableObject {
     }
 
     func refreshLoginState() {
-        let previouslyNeededApproval = loginNeedsApproval
         let status = operations.loginItem.readStatus()
         loginEnabled = status == .enabled
         loginNeedsApproval = status == .requiresApproval
-        if previouslyNeededApproval && loginEnabled { message = "Login at startup is enabled." }
     }
 
     func toggleLogin() {
@@ -1561,14 +1739,18 @@ final class SessionModel: ObservableObject {
     }
 
     func setLoginEnabled(_ enabled: Bool) {
+        loginError = nil
         defer { refreshLoginState() }
         do {
             try operations.loginItem.setEnabled(enabled)
-            refreshLoginState()
-            if loginNeedsApproval {
-                message = "Allow Wakecup in System Settings → General → Login Items."
-            } else { message = loginEnabled ? "Login at startup is enabled." : "Login at startup is disabled." }
-        } catch { message = SessionMessage("Could not change login at startup: %@", arguments: [error.localizedDescription]) }
+        } catch {
+            loginError = operationNotice(SessionMessage("Could not change login at startup: %@",
+                arguments: [error.localizedDescription]))
+        }
+    }
+
+    func dismissLoginError(sequence: Int? = nil) {
+        if sequence == nil || loginError?.sequence == sequence { loginError = nil }
     }
 
     func prepareToQuit(completion: @escaping () -> Void) -> Bool {

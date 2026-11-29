@@ -46,6 +46,7 @@ final class UpdateChecker: ObservableObject {
     private let transport: Transport
     private var task: UpdateRequestTask?
     private var requestID: UUID?
+    private var listeners: [(UpdateCheckResult) -> Void] = []
 
     init(currentVersion: @escaping () -> String? = {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
@@ -69,7 +70,8 @@ final class UpdateChecker: ObservableObject {
         }
     }
 
-    func check() {
+    func check(completion: ((UpdateCheckResult) -> Void)? = nil) {
+        if let completion { listeners.append(completion) }
         guard state != .checking else { return }
         let id = UUID()
         requestID = id
@@ -91,7 +93,10 @@ final class UpdateChecker: ObservableObject {
                 case .upToDate, .notPublished: self.availableRelease = nil
                 case .failure: break
                 }
+                let listeners = self.listeners
+                self.listeners.removeAll()
                 self.state = .finished(result)
+                for listener in listeners { listener(result) }
             }
         }
         task?.resume()

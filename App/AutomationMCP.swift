@@ -49,7 +49,7 @@ enum AutomationMCP {
     ]
 
     private static let tools = [
-        Tool(.status, "Read Wakecup's current timer, power, lid, display and helper state."),
+        Tool(.status, "Read Wakecup's current timer, power, lid, display, thermal cutoff and helper state."),
         Tool(.start, "Start Wakecup. Supply exactly one of seconds, until, or indefinite=true. Optional settings override the saved choices.", settings),
         Tool(.stop, "Stop the current Wakecup timer and restore sleep and brightness."),
         Tool(.adjust, "Add or subtract at least \(EndTimeSelection.minimumDurationSeconds) seconds from an active timer with a deadline.", [
@@ -59,6 +59,10 @@ enum AutomationMCP {
             ]]
         ], required: ["seconds"]),
         Tool(.configure, "Apply timer, battery, lid or display changes. The response may be pending while Wakecup waits for macOS.", settings),
+        Tool(.setThermalStop, "Set the thermal cutoff. On confirmation_required, show the risk message to the user in chat and retry with acceptThermalRisk=true only after their explicit consent. The explicit acknowledgement is saved before attempting the change.", [
+            "thermalStopLevel": ["type": "string", "enum": ThermalStopLevel.allCases.map(\.rawValue)],
+            "acceptThermalRisk": ["type": "boolean", "description": "Set to true only after the user explicitly confirms the risk of disabling the cutoff."]
+        ], required: ["thermalStopLevel"]),
         Tool(.restoreBrightness, "Return to the previous display mode and brightness."),
         Tool(.cancelBlackout, "Cancel the countdown before the backlight turns off."),
         Tool(.setShortcut, "Set the shortcut that toggles the backlight during a session.", [
