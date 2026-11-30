@@ -54,6 +54,20 @@ struct UpdateTransaction {
         let inode: ino_t
     }
 
+    func checkLaunchPolicy() throws {
+        guard try candidate.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties != nil else { return }
+        let assessment = Process()
+        assessment.executableURL = URL(fileURLWithPath: "/usr/sbin/spctl")
+        assessment.arguments = ["--assess", "--type", "execute", candidate.path]
+        assessment.standardOutput = FileHandle.nullDevice
+        assessment.standardError = FileHandle.nullDevice
+        try assessment.run()
+        assessment.waitUntilExit()
+        guard assessment.terminationReason == .exit else { throw UpdatePackage.Failure.launch }
+        if assessment.terminationStatus == 3 { throw UpdatePackage.Failure.launchPolicy }
+        guard assessment.terminationStatus == 0 else { throw UpdatePackage.Failure.launch }
+    }
+
     func exchange() throws {
         guard renameatx_np(AT_FDCWD, current.path, AT_FDCWD, candidate.path, UInt32(RENAME_SWAP)) == 0 else {
             throw UpdatePackage.Failure.replacement

@@ -106,7 +106,8 @@ app_sources=(
   "${shared_sources[@]}" "$project_root"/App/*.swift "$project_root"/Application/*.swift "$project_root"/Presentation/*.swift
   "$project_root/Core/AppLanguage.swift" "$project_root/Core/AppVersion.swift" "$project_root/Core/DisplaySettings.swift"
   "$project_root/Core/EndTimeSelection.swift" "$project_root/Core/SessionMessage.swift"
-  "$project_root/System/BacklightSession.swift" "$project_root/System/PrivilegedExecution.swift" "$project_root/System/SleepAssertions.swift"
+  "$project_root/System/ApplicationInstanceLock.swift" "$project_root/System/BacklightSession.swift"
+  "$project_root/System/PrivilegedExecution.swift" "$project_root/System/SleepAssertions.swift"
   "$project_root/System/UpdatePackage.swift" "$project_root/System/UpdateTransaction.swift" "$project_root/System/UpdateDownload.swift"
 )
 helper_slices=()

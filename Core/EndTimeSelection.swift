@@ -112,7 +112,7 @@ enum EndTimeSelection {
         }
     }
 
-    enum Choice: Codable {
+    enum Choice: Codable, Equatable {
         case preset(Preset, date: Date?)
         case date(Date)
         case duration(seconds: Int)

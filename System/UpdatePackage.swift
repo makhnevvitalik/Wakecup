@@ -42,7 +42,7 @@ struct UpdatePackage: Decodable {
         }
     }
 
-    enum Failure: Error { case invalidManifest, invalidPackage, invalidApplication, location, replacement, launch }
+    enum Failure: Error { case invalidManifest, invalidPackage, invalidApplication, location, replacement, launchPolicy, launch }
 
     let format: Int
     let version: String

@@ -1068,6 +1068,8 @@ During installation, macOS asks for administrator permission. Your password is n
 	<string>Stop Wakecup and restore normal sleep and brightness before updating.</string>
 	<key>Wakecup can’t replace the app in this location. Install the update from the DMG.</key>
 	<string>Wakecup can’t replace the app in this location. Install the update from the DMG.</string>
+	<key>macOS blocked this update. Use the DMG to install it manually.</key>
+	<string>macOS blocked this update. Use the DMG to install it manually.</string>
 	<key>Could not verify the update. Try checking for updates again.</key>
 	<string>Could not verify the update. Try checking for updates again.</string>
 	<key>Could not prepare the update. Please try again.</key>

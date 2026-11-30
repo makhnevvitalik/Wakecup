@@ -18,7 +18,17 @@ final class SessionModel: ObservableObject {
     }
 
     private var noticeSequence = 0
-    private(set) var sessionNotice: OperationNotice?
+    private var stopNotice: (sequence: Int, reason: SessionMessage?, includesSettingsResult: Bool)?
+    var sessionNotice: OperationNotice? {
+        guard let stopNotice else { return nil }
+        let text: SessionMessage?
+        if stopNotice.includesSettingsResult, case .partiallyApplied(let issue) = settingsResult {
+            text = stopNotice.reason?.appending(issue) ?? issue
+        } else {
+            text = stopNotice.reason
+        }
+        return text.map { OperationNotice(sequence: stopNotice.sequence, message: $0) }
+    }
     private(set) var settingsNotice: OperationNotice?
     private(set) var displayNotice: OperationNotice?
     @Published private(set) var loginError: OperationNotice?
@@ -29,8 +39,17 @@ final class SessionModel: ObservableObject {
         return OperationNotice(sequence: noticeSequence, message: message)
     }
 
+    private func setSessionNotice(_ reason: SessionMessage?, includesSettingsResult: Bool = false) {
+        guard reason != nil || includesSettingsResult else {
+            stopNotice = nil
+            return
+        }
+        noticeSequence += 1
+        stopNotice = (noticeSequence, reason, includesSettingsResult)
+    }
+
     @Published var message: SessionMessage? {
-        didSet { sessionNotice = operationNotice(message) }
+        didSet { setSessionNotice(message) }
     }
     @Published var now: TimeInterval
     @Published var power: PowerState?
@@ -256,7 +275,9 @@ final class SessionModel: ObservableObject {
         let display: DisplayMode
     }
     private var pendingStart: StartSettings?
-    private(set) var settingsResult: SessionOperationResult?
+    @Published private(set) var settingsResult: SessionOperationResult? {
+        didSet { stopNotice?.includesSettingsResult = false }
+    }
     private var pendingSettings: PendingSettings?
     private var interruptedSettingsAtStop: SessionMessage?
     private var thermalSelectionRequest: UUID?
@@ -755,6 +776,8 @@ final class SessionModel: ObservableObject {
                 deadline: targetDeadline, duration: endTime,
                 display: targetMode == self.displayMode ? nil : targetMode)
         } else {
+            let previousEndTime = endTimeChoice
+            let changedLidOrPower = nextLid != self.closedLid || power != currentPowerSettings
             if let endTime {
                 selectEndTime(endTime)
                 endTimeReplacementID = UUID()
@@ -763,7 +786,8 @@ final class SessionModel: ObservableObject {
             if power.allowBattery != self.allowBattery { self.allowBattery = power.allowBattery }
             if power.threshold != self.threshold { self.threshold = power.threshold }
             if targetMode != self.displayMode {
-                return applySettingsDisplay(targetMode, appliesPanelDraft: false)
+                let changed = changedLidOrPower || endTimeChoice != previousEndTime
+                return applySettingsDisplay(targetMode, afterOtherChanges: changed, appliesPanelDraft: false)
             }
             settingsResult = .completed
             return .completed
@@ -920,6 +944,7 @@ final class SessionModel: ObservableObject {
         }
         saveOptions()
         if !wasRestarting {
+            settingsResult = nil
             clearEndTimeInputError()
             durationEditDirty = false
         }
@@ -950,14 +975,15 @@ final class SessionModel: ObservableObject {
         return .completed
     }
 
-    private func applySettingsDisplay(_ mode: DisplayMode, afterOtherChanges: Bool = false,
+    private func applySettingsDisplay(_ mode: DisplayMode, afterOtherChanges: Bool,
                                       appliesPanelDraft: Bool) -> SessionOperationResult {
+        let startedDuringSession = hasRunningSession
         let result = setDisplayMode(mode) { [weak self] result in
             // Synchronous completions are handled through the return value below.
             guard let self, self.displaySettingsApplying else { return }
             self.displaySettingsApplying = false
             self.finishDisplaySettings(result, mode: mode, afterOtherChanges: afterOtherChanges,
-                                       appliesPanelDraft: appliesPanelDraft)
+                                       startedDuringSession: startedDuringSession, appliesPanelDraft: appliesPanelDraft)
             self.statusDidChange?()
         }
         if case .pending = result {
@@ -966,12 +992,12 @@ final class SessionModel: ObservableObject {
             return result
         }
         return finishDisplaySettings(result, mode: mode, afterOtherChanges: afterOtherChanges,
-                                     appliesPanelDraft: appliesPanelDraft)
+                                     startedDuringSession: startedDuringSession, appliesPanelDraft: appliesPanelDraft)
     }
 
     @discardableResult
     private func finishDisplaySettings(_ result: SessionOperationResult, mode: DisplayMode, afterOtherChanges: Bool,
-                                       appliesPanelDraft: Bool) -> SessionOperationResult {
+                                       startedDuringSession: Bool, appliesPanelDraft: Bool) -> SessionOperationResult {
         let outcome: SessionOperationResult
         if case .completed = result, displayMode != mode {
             outcome = .rejected(Self.displayChangeInterrupted)
@@ -985,11 +1011,11 @@ final class SessionModel: ObservableObject {
             if displayModeDraft == displayMode { discardDisplayModeDraft() }
             recorded = outcome
         case .rejected(let issue):
-            if afterOtherChanges, !hasRunningSession, let reason = message {
-                let notice = reason.appending(issue)
-                sessionNotice = operationNotice(notice)
-                recorded = .partiallyApplied(issue)
-                break
+            if afterOtherChanges, startedDuringSession, !hasRunningSession, let reason = message {
+                let partial = SessionOperationResult.partiallyApplied(issue)
+                settingsResult = partial
+                setSessionNotice(reason, includesSettingsResult: true)
+                return partial
             }
             if appliesPanelDraft {
                 settingsMessage = issue
@@ -1133,7 +1159,6 @@ final class SessionModel: ObservableObject {
         if let restriction = powerRestriction(power, mode: targetPower.mode, threshold: Int(targetPower.threshold)) {
             throw WakecupError(message: SessionMessage(reason: restriction.reason).text(using: { $0 }))
         }
-        settingsResult = nil
         message = nil
         beginStart(restart: nil, candidate: candidate)
         switch phase {
@@ -1591,10 +1616,9 @@ final class SessionModel: ObservableObject {
     private func finalizeStopNotice(_ reason: SessionMessage?) -> SessionMessage? {
         guard let issue = interruptedSettingsAtStop else { return reason }
         interruptedSettingsAtStop = nil
-        let notice = reason?.appending(issue) ?? issue
         settingsResult = .partiallyApplied(issue)
-        sessionNotice = operationNotice(notice)
-        return notice
+        setSessionNotice(reason, includesSettingsResult: true)
+        return sessionNotice?.message
     }
 
     private func fail(_ text: SessionMessage, requiresSleepConfirmation: Bool = false) {

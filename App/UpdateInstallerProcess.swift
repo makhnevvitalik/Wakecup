@@ -6,6 +6,7 @@ import Foundation
 struct UpdateInstallerProcess {
     private nonisolated static let ready: UInt8 = 0x41
     private nonisolated static let accepted: UInt8 = 0x42
+    private nonisolated static let launchDenied: UInt8 = 0x43
     private nonisolated static let handoffTimeout: TimeInterval = 25
 
     nonisolated static func start(executable: URL, transaction: UpdateTransaction,
@@ -34,8 +35,10 @@ struct UpdateInstallerProcess {
 
         do {
             let deadline = ProcessInfo.processInfo.systemUptime + timeout
-            guard try readSignal(from: output.fileHandleForReading, deadline: deadline) == ready else {
-                throw UpdatePackage.Failure.invalidApplication
+            switch try readSignal(from: output.fileHandleForReading, deadline: deadline) {
+            case ready: break
+            case launchDenied: throw UpdatePackage.Failure.launchPolicy
+            default: throw UpdatePackage.Failure.invalidApplication
             }
         } catch {
             stopWorker()
@@ -95,6 +98,12 @@ struct UpdateInstallerProcess {
             _ = try UpdatePackage.signingKey(at: transaction.candidate)
             let output = FileHandle.standardOutput
             guard fcntl(output.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else { throw UpdatePackage.Failure.launch }
+            // A Gatekeeper denial can arrive after LaunchServices has already reported success.
+            do { try transaction.checkLaunchPolicy() }
+            catch UpdatePackage.Failure.launchPolicy {
+                try output.write(contentsOf: Data([launchDenied]))
+                exit(1)
+            }
             try output.write(contentsOf: Data([ready]))
             // A regular quit can close the pipe while preparation is still in progress.
             let deadline = ProcessInfo.processInfo.systemUptime + handoffTimeout
@@ -117,7 +126,7 @@ struct UpdateInstallerProcess {
                 throw UpdatePackage.Failure.location
             }
             // Keep the same per-user lock used by the app while changing its bundle path.
-            try withApplicationLock { try transaction.exchange() }
+            try withExtendedLifetime(ApplicationInstanceLock()) { try transaction.exchange() }
         } catch {
             transaction.removeStaging()
             launch(current) { _ in offerDiskImage(for: package, previousVersionRestored: false) }
@@ -133,7 +142,7 @@ struct UpdateInstallerProcess {
                 exit(0)
             }
             do {
-                try withApplicationLock {
+                try withExtendedLifetime(ApplicationInstanceLock()) {
                     guard UpdateTransaction.directoryEntry(current) == incomingEntry,
                           UpdateTransaction.directoryEntry(transaction.candidate) == currentEntry else {
                         throw UpdatePackage.Failure.location
@@ -151,21 +160,11 @@ struct UpdateInstallerProcess {
         exit(1)
     }
 
-    private static func withApplicationLock(_ action: () throws -> Void) throws {
-        let fd = open(AutomationSocket.systemPath + ".lock", O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-        guard fd >= 0 else { throw UpdatePackage.Failure.replacement }
-        defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0, info.st_uid == geteuid(), info.st_mode & S_IFMT == S_IFREG,
-              flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw UpdatePackage.Failure.replacement }
-        try action()
-    }
-
     private static func launch(_ app: URL, completion: @escaping @MainActor (Bool) -> Void) {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: app, configuration: configuration) { application, error in
-            let started = error == nil && application?.bundleURL.flatMap(UpdateTransaction.canonicalPath) == app.path
+            let started = error == nil && application != nil
             DispatchQueue.main.async { completion(started) }
         }
     }

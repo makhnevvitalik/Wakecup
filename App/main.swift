@@ -65,7 +65,7 @@ if arguments.dropFirst().first == "--cli" {
                 }
                 return delegate.receiveAutomation(envelope)
             }
-        } catch let error as AutomationSocket.AlreadyRunning {
+        } catch let error as ApplicationInstanceLock.AlreadyRunning {
             fputs("\(error.localizedDescription) Use --cli status to query it.\n", stderr)
             exit(1)
         } catch {

@@ -15,6 +15,7 @@ struct AutomationTransportTests {
         precondition(String(decoding: encoded, as: UTF8.self).contains(#""modifiers":10"#))
         let cliShortcut = try AutomationCLI.parse(["set-shortcut", "F2", "control+command"])
         precondition(cliShortcut.shortcut?.current?.modifiers == 5)
+        try applicationLockSerializesSocketAndInstaller()
         try missingReply()
         try mcpLifecycle()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("wc-" + String(UUID().uuidString.prefix(8)))
@@ -154,6 +155,26 @@ struct AutomationTransportTests {
         print("PASS: MCP handshake, tool discovery, validation and CLI duration parsing")
     }
 
+    private static func applicationLockSerializesSocketAndInstaller() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("wc-" + String(UUID().uuidString.prefix(8)))
+        let path = directory.appendingPathComponent("control").path
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try withExtendedLifetime(ApplicationInstanceLock(directory: directory.path)) {
+            do {
+                _ = try AutomationSocket(path: path) { _ in preconditionFailure("The app cannot start during bundle replacement") }
+                preconditionFailure("The installer lock must block app startup")
+            } catch is ApplicationInstanceLock.AlreadyRunning {}
+        }
+        let server = try AutomationSocket(path: path) { _ in AutomationReply(outcome: .completed) }
+        try withExtendedLifetime(server) {
+            do {
+                _ = try ApplicationInstanceLock(directory: directory.path)
+                preconditionFailure("A running app must block bundle replacement")
+            } catch is ApplicationInstanceLock.AlreadyRunning {}
+        }
+        print("PASS: app startup and bundle replacement share the instance lock")
+    }
+
     private static func missingReply() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("wc-" + String(UUID().uuidString.prefix(8)))
         let path = directory.appendingPathComponent("control").path
@@ -172,7 +193,7 @@ struct AutomationTransportTests {
                 _ = try AutomationSocket(path: path) { _ in preconditionFailure("A second listener cannot receive commands") }
                 preconditionFailure("A second listener cannot start")
             } catch {
-                precondition(error is AutomationSocket.AlreadyRunning)
+                precondition(error is ApplicationInstanceLock.AlreadyRunning)
             }
             // Block the main queue until the client deadline, then let the accepted command run.
             do {

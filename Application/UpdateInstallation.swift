@@ -5,10 +5,12 @@ enum UpdateInstallationRoute: Equatable { case replacement, diskImage }
 
 enum UpdateInstallationFailure: Equatable { case verification, preparation, diskImage }
 
+enum UpdateReplacementRestriction: Equatable { case location, launchPolicy }
+
 enum UpdateInstallationState: Equatable {
     case unavailable
     case working
-    case ready(route: UpdateInstallationRoute, replacementUnavailable: Bool, failure: UpdateInstallationFailure?)
+    case ready(route: UpdateInstallationRoute, restriction: UpdateReplacementRestriction?, failure: UpdateInstallationFailure?)
 }
 
 @MainActor
@@ -35,7 +37,7 @@ final class UpdateInstallation: UpdateInstallationActions {
     private struct Offer {
         let tag: String
         var route: UpdateInstallationRoute = .replacement
-        var replacementUnavailable = false
+        var restriction: UpdateReplacementRestriction?
         var failure: UpdateInstallationFailure?
     }
 
@@ -70,7 +72,7 @@ final class UpdateInstallation: UpdateInstallationActions {
         guard let release, release.canInstall else { return .unavailable }
         if preparation != nil || restarting { return .working }
         let offer = offer(for: release)
-        return .ready(route: offer.route, replacementUnavailable: offer.replacementUnavailable, failure: offer.failure)
+        return .ready(route: offer.route, restriction: offer.restriction, failure: offer.failure)
     }
 
     private func offer(for release: AvailableRelease) -> Offer {
@@ -106,7 +108,7 @@ final class UpdateInstallation: UpdateInstallationActions {
                     restart()
                 case let .diskImage(image):
                     try image.open(using: openDiskImage)
-                    activeOffer.replacementUnavailable = false
+                    activeOffer.restriction = nil
                     offer = activeOffer
                 }
             } catch {
@@ -115,10 +117,13 @@ final class UpdateInstallation: UpdateInstallationActions {
                 case UpdatePackage.Failure.location, UpdatePackage.Failure.replacement:
                     if activeOffer.route == .replacement {
                         activeOffer.route = .diskImage
-                        activeOffer.replacementUnavailable = true
+                        activeOffer.restriction = .location
                     } else {
                         activeOffer.failure = .diskImage
                     }
+                case UpdatePackage.Failure.launchPolicy:
+                    activeOffer.route = .diskImage
+                    activeOffer.restriction = .launchPolicy
                 case UpdatePackage.Failure.invalidManifest, UpdatePackage.Failure.invalidPackage, UpdatePackage.Failure.invalidApplication:
                     activeOffer.failure = .verification
                 default:

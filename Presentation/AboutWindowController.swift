@@ -116,7 +116,7 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
         case .working:
             button.title = localized("Preparing…")
             button.isEnabled = false
-        case let .ready(route, replacementUnavailable, failure):
+        case let .ready(route, restriction, failure):
             button.title = localized(route == .diskImage ? "Download DMG" : "Install")
             button.toolTip = route == .diskImage ? localized("Download and open DMG") : nil
             button.isEnabled = installer?.canStart == true
@@ -133,9 +133,13 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
                 }
                 return Feedback(text: localized(message), color: .systemRed)
             }
-            if replacementUnavailable && !checking && !hasManualFeedback {
-                return Feedback(text: localized("Wakecup can’t replace the app in this location. Install the update from the DMG."),
-                                color: .secondaryLabelColor)
+            if let restriction, !checking && !hasManualFeedback {
+                let message: String
+                switch restriction {
+                case .location: message = "Wakecup can’t replace the app in this location. Install the update from the DMG."
+                case .launchPolicy: message = "macOS blocked this update. Use the DMG to install it manually."
+                }
+                return Feedback(text: localized(message), color: .secondaryLabelColor)
             }
         }
         return nil

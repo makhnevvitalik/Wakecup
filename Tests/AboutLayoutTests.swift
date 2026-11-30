@@ -175,7 +175,7 @@ import Combine
         try expect(install.isEnabled && install.title == localized("Install"), "A signed install requires a click")
         install.performClick(nil)
         try expect(installer.requests == ["v2.0.0"], "The install button requests the offered release")
-        installer.state = .ready(route: .replacement, replacementUnavailable: false, failure: .preparation)
+        installer.state = .ready(route: .replacement, restriction: nil, failure: .preparation)
         settle()
         try expect(!status.isHidden && status.stringValue == preparationError && install.isEnabled,
                    "A failed installation reports the error next to its retry action")
@@ -186,14 +186,14 @@ import Combine
         settle()
         try expect(status.isHidden && install.title == localized("Preparing…") && !install.isEnabled && !refresh.isEnabled,
                    "Retrying installation replaces the error with progress")
-        installer.state = .ready(route: .diskImage, replacementUnavailable: true, failure: nil)
+        installer.state = .ready(route: .diskImage, restriction: .location, failure: nil)
         settle()
         try expect(install.title == localized("Download DMG") && install.toolTip == localized("Download and open DMG")
                    && status.stringValue == localized("Wakecup can’t replace the app in this location. Install the update from the DMG."),
                    "The compact DMG action explains the fallback")
         install.performClick(nil)
         try expect(installer.requests == ["v2.0.0", "v2.0.0", "v2.0.0"], "DMG uses the same release and installation entry point")
-        installer.state = .ready(route: .diskImage, replacementUnavailable: true, failure: .diskImage)
+        installer.state = .ready(route: .diskImage, restriction: .location, failure: .diskImage)
         settle()
         try expect(status.stringValue == localized("Could not download or open the DMG."),
                    "A DMG failure replaces the fallback hint in the same line")
@@ -202,6 +202,11 @@ import Combine
         settle()
         try expect(install.isEnabled && status.stringValue == localized("Wakecup can’t replace the app in this location. Install the update from the DMG."),
                    "Closing the window clears the attempt's error and reveals the current fallback condition")
+        installer.state = .ready(route: .diskImage, restriction: .launchPolicy, failure: nil)
+        settle()
+        try expect(install.isEnabled && install.title == localized("Download DMG")
+                   && status.stringValue == localized("macOS blocked this update. Use the DMG to install it manually."),
+                   "A macOS launch policy denial explains why the update needs the DMG")
         license.performClick(nil)
         settle()
         guard let licenses = app.windows.first(where: { $0.title == localized("Wakecup License") }),
@@ -274,7 +279,7 @@ private final class AboutUpdateRequest: UpdateRequestTask {
 @MainActor
 private final class AboutUpdateInstaller: UpdateInstallationActions {
     @Published var canStart = false
-    @Published var state: UpdateInstallationState = .ready(route: .replacement, replacementUnavailable: false, failure: nil)
+    @Published var state: UpdateInstallationState = .ready(route: .replacement, restriction: nil, failure: nil)
     var changes: AnyPublisher<Void, Never> {
         $canStart.map { _ in () }.merge(with: $state.map { _ in () })
             .receive(on: DispatchQueue.main).eraseToAnyPublisher()
@@ -288,8 +293,8 @@ private final class AboutUpdateInstaller: UpdateInstallationActions {
         state = .working
     }
     func clearFailure() {
-        if case let .ready(route, locationUnavailable, _) = state {
-            state = .ready(route: route, replacementUnavailable: locationUnavailable, failure: nil)
+        if case let .ready(route, restriction, _) = state {
+            state = .ready(route: route, restriction: restriction, failure: nil)
         }
     }
 }

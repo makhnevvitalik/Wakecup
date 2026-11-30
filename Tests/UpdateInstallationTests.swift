@@ -44,28 +44,42 @@ struct UpdateInstallationTests {
 
         installer.install(release)
         try await waitUntil { !model.installingUpdate }
-        try expect(installer.state(for: release) == .ready(route: .diskImage, replacementUnavailable: true, failure: nil),
+        try expect(installer.state(for: release) == .ready(route: .diskImage, restriction: .location, failure: nil),
                    "A replacement location failure offers the DMG for that release")
         installer.install(release)
         try await waitUntil { !model.installingUpdate }
-        try expect(installer.state(for: release) == .ready(route: .diskImage, replacementUnavailable: true, failure: .diskImage),
+        try expect(installer.state(for: release) == .ready(route: .diskImage, restriction: .location, failure: .diskImage),
                    "An open failure keeps the DMG action and reports a typed failure")
         try expect(!FileManager.default.fileExists(atPath: downloadFolder.path),
                    "An image that could not open must not leave a duplicate download")
         installer.clearFailure()
-        try expect(installer.state(for: release) == .ready(route: .diskImage, replacementUnavailable: true, failure: nil),
+        try expect(installer.state(for: release) == .ready(route: .diskImage, restriction: .location, failure: nil),
                    "Dismissing the failure keeps the chosen route")
         openSucceeds = true
         installer.install(release)
         try await waitUntil { !model.installingUpdate }
-        try expect(installer.state(for: release) == .ready(route: .diskImage, replacementUnavailable: false, failure: nil),
+        try expect(installer.state(for: release) == .ready(route: .diskImage, restriction: nil, failure: nil),
                    "Opening the DMG removes the obsolete location message and keeps the DMG action")
-        try expect(installer.state(for: nextRelease) == .ready(route: .replacement, replacementUnavailable: false, failure: nil),
+        try expect(installer.state(for: nextRelease) == .ready(route: .replacement, restriction: nil, failure: nil),
                    "A different release starts with replacement")
         try expect(routes == [.replacement, .diskImage, .diskImage] && opened == [image.url, image.url],
                    "A retry opens the disk image without trying to replace the app")
         try expect(restarts == 0 && FileManager.default.fileExists(atPath: image.url.path),
                    "Opening a disk image leaves Wakecup running and keeps the file for the user")
+
+        let denyingWorker = root.appendingPathComponent("denying-worker.sh")
+        try "#!/bin/sh\nprintf C\n".write(to: denyingWorker, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: denyingWorker.path)
+        let deniedStage = try UpdateTransaction.prepare(for: app)
+        let deniedInstaller = UpdateInstallation(model: model, prepare: { _, _ in
+            .replacement(try UpdateInstallerProcess.start(executable: denyingWorker, transaction: deniedStage, timeout: 2))
+        }, openDiskImage: { _ in false }, restart: { restarts += 1 })
+        deniedInstaller.install(release)
+        try await waitUntil { !model.installingUpdate }
+        try expect(deniedInstaller.state(for: release) == .ready(route: .diskImage, restriction: .launchPolicy, failure: nil)
+                   && restarts == 0 && FileManager.default.fileExists(atPath: app.path)
+                   && !FileManager.default.fileExists(atPath: deniedStage.directory.path),
+                   "A launch policy denial must keep the current app open, remove staging and offer the DMG")
 
         let transaction = try UpdateTransaction.prepare(for: app)
         var resumePreparation: CheckedContinuation<PreparedUpdate, Never>?

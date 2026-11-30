@@ -62,7 +62,7 @@ swiftc "$project_root/Core/PowerPolicy.swift" "$project_root/Core/SessionCore.sw
   "$project_root/System/HelperRecoveryCompletion.swift" "$project_root/Tests/HelperRecoveryTests.swift" \
   -o "$project_root/.build/helper-recovery-tests" -module-cache-path "$project_root/.build/module-cache"
 "$project_root/.build/helper-recovery-tests"
-swiftc "$project_root"/Core/*.swift "$project_root/App/AutomationProtocol.swift" "$project_root/App/AutomationSocket.swift" \
+swiftc "$project_root"/Core/*.swift "$project_root/System/ApplicationInstanceLock.swift" "$project_root/App/AutomationProtocol.swift" "$project_root/App/AutomationSocket.swift" \
   "$project_root/App/AutomationCLI.swift" "$project_root/App/AutomationMCP.swift" "$project_root/Tests/AutomationTransportTests.swift" \
   -o "$project_root/.build/automation-transport-tests" -module-cache-path "$project_root/.build/module-cache"
 "$project_root/.build/automation-transport-tests"
@@ -99,7 +99,7 @@ swiftc "$project_root/Core/AppVersion.swift" "$project_root/System/UpdatePackage
   -o "$project_root/.build/update-package-tests" -module-cache-path "$project_root/.build/module-cache"
 "$project_root/.build/update-package-tests"
 swiftc "$project_root"/Core/*.swift "$project_root"/System/*.swift "$project_root"/Application/*.swift "$project_root/.build/HelperBuildIdentity.swift" \
-  "$project_root/App/AutomationSocket.swift" "$project_root/App/AutomationProtocol.swift" "$project_root/App/UpdateInstallerProcess.swift" \
+  "$project_root/App/UpdateInstallerProcess.swift" \
   "$project_root/Presentation/ModelessAlert.swift" "$project_root/Presentation/UpdateFailurePrompt.swift" \
   "$project_root/Tests/HelperTestModel.swift" "$project_root/Tests/UpdateInstallationTests.swift" -o "$project_root/.build/update-installation-tests" \
   -module-cache-path "$project_root/.build/module-cache" -framework AppKit -framework IOKit -framework ServiceManagement

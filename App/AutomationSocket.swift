@@ -4,32 +4,17 @@ import Foundation
 /// Local, per-user command transport. One bounded JSON request per connection.
 final class AutomationSocket {
     static var systemPath: String {
-        let count = confstr(_CS_DARWIN_USER_TEMP_DIR, nil, 0)
-        var buffer = [CChar](repeating: 0, count: count)
-        let directory = count > 0 && confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, count) == count
-            ? String(cString: buffer) : NSTemporaryDirectory()
-        return URL(fileURLWithPath: directory).appendingPathComponent("wakecup/control").path
+        (ApplicationInstanceLock.runtimeDirectory as NSString).appendingPathComponent("control")
     }
     private static let maxMessage = 32 * 1024
     private let listener: DispatchSourceRead
 
     init(path: String = systemPath, receive: @escaping (AutomationEnvelope) -> AutomationReply) throws {
         let directory = (path as NSString).deletingLastPathComponent
-        guard mkdir(directory, 0o700) == 0 || errno == EEXIST else { throw Self.failure("Cannot create the command directory.") }
-        var info = stat()
-        guard lstat(directory, &info) == 0, info.st_uid == geteuid(), info.st_mode & S_IFMT == S_IFDIR,
-              info.st_mode & 0o777 == 0o700 else { throw Self.failure("Invalid command directory permissions.") }
-
-        let lock = open(path + ".lock", O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard lock >= 0 else { throw Self.failure("Cannot open the Wakecup command lock.") }
-        guard flock(lock, LOCK_EX | LOCK_NB) == 0 else {
-            let alreadyRunning = errno == EWOULDBLOCK
-            close(lock)
-            if alreadyRunning { throw AlreadyRunning() }
-            throw Self.failure("Cannot lock the Wakecup command socket.")
-        }
+        let lock = try ApplicationInstanceLock(directory: directory)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { close(lock); throw Self.failure("Cannot create the Wakecup command socket.") }
+        guard fd >= 0 else { throw Self.failure("Cannot create the Wakecup command socket.") }
+        var info = stat()
         var bound = false
         do {
             guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else {
@@ -47,7 +32,6 @@ final class AutomationSocket {
         } catch {
             close(fd)
             if bound { unlink(path) }
-            close(lock)
             throw error
         }
         let queue = DispatchQueue(label: "local.wakecup.automation")
@@ -55,7 +39,7 @@ final class AutomationSocket {
         listener.setCancelHandler {
             close(fd)
             unlink(path)
-            close(lock)
+            withExtendedLifetime(lock) {}
         }
         listener.setEventHandler {
             let client = accept(fd, nil, nil)
@@ -77,10 +61,6 @@ final class AutomationSocket {
     }
 
     deinit { listener.cancel() }
-
-    struct AlreadyRunning: LocalizedError {
-        var errorDescription: String? { "Wakecup is already running." }
-    }
 
     struct Unavailable: LocalizedError {
         var errorDescription: String? { "Wakecup is not running or its command socket is unavailable." }

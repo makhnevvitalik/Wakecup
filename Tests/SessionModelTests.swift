@@ -338,6 +338,73 @@ import ServiceManagement
                    "A successful MCP retry must replace the partial result for both MCP and CLI")
     }
 
+    private static func idleConfigureReportsPartialApplication(viaMCP: Bool) throws {
+        let environment = try SessionTestEnvironment()
+        var operations = environment.operations
+        var restore: ((Result<Bool, Error>) -> Void)?
+        operations.enterBacklight = { _, complete in complete(.success(()), true) }
+        operations.restoreBacklight = { _, complete in restore = complete }
+        let model = SessionModel(defaults: environment.defaults, operations: operations, helper: isolatedHelper(environment.defaults))
+        let control = AutomationController(model: model, defaults: environment.defaults)
+        control.mcpEnabled = true
+        let session = viaMCP ? control.receive(.init(request: .init(action: .status), viaMCP: true)).mcpSession : nil
+        try expect(!viaMCP || session != nil, "MCP handshake must succeed")
+        func command(_ request: AutomationRequest) -> AutomationReply {
+            control.receive(.init(request: request, viaMCP: viaMCP, mcpSession: session))
+        }
+
+        try model.setDisplayShortcut(.init(keyCode: 120, modifiers: DisplayShortcut.control))
+        let started = command(.init(action: .start, seconds: 90, closedLid: false, display: .backlightOff))
+        try expect(started.outcome == .completed, "start must succeed")
+        environment.time += 10
+        model.tick()
+        try expect(model.isBacklightOff, "backlight must turn off")
+        _ = command(.init(action: .stop))
+        try expect(restore != nil, "stopping must request restoration")
+        let failure = WakecupError(message: "Brightness restoration refused.")
+        restore?(.failure(failure))
+        restore = nil
+        try expect(model.needsBrightnessRecovery && model.phase == .idle, "stop must leave idle model with brightness recovery")
+        let configured = command(.init(action: .configure, threshold: 35, display: .keepOn))
+        try expect(configured.outcome == .pending && restore != nil && configured.status?.threshold == 35,
+                   "The battery threshold must apply before asynchronous brightness recovery")
+        restore?(.failure(failure))
+        let after = command(.init(action: .status)).status
+        try expect(after?.settingsOperation?.outcome == .partiallyApplied && after?.threshold == 35
+                   && after?.display == .backlightOff && after?.backlightOff == true,
+                   "Idle configuration must report a partial result when only the battery threshold changes")
+
+        let displayOnly = command(.init(action: .configure, threshold: 35, display: .keepOn))
+        try expect(displayOnly.outcome == .pending, "Brightness recovery can be retried")
+        restore?(.failure(failure))
+        try expect(command(.init(action: .status)).status?.settingsOperation?.outcome == .rejected,
+                   "A failed display change alone must still report a rejection")
+    }
+
+    private static func rejectedStartPreservesLastSettingsResult(viaMCP: Bool) throws {
+        let environment = try SessionTestEnvironment()
+        let model = environment.model()
+        let control = AutomationController(model: model, defaults: environment.defaults)
+        control.mcpEnabled = true
+        let session = viaMCP ? control.receive(.init(request: .init(action: .status), viaMCP: true)).mcpSession : nil
+        try expect(!viaMCP || session != nil, "MCP handshake must succeed")
+        func command(_ request: AutomationRequest) -> AutomationReply {
+            control.receive(.init(request: request, viaMCP: viaMCP, mcpSession: session))
+        }
+
+        let configured = command(.init(action: .configure, threshold: 35))
+        let declined = command(.init(action: .start, until: model.currentDate.addingTimeInterval(-30), closedLid: false))
+        let after = command(.init(action: .status)).status
+        try expect(configured.status?.settingsOperation?.outcome == .completed
+                   && declined.outcome == .rejected && model.phase == .failed
+                   && after?.settingsOperation?.outcome == .completed && after?.threshold == 35,
+                   "A rejected start must keep the previous settings result")
+        let started = command(.init(action: .start, seconds: 60, closedLid: false))
+        try expect(started.outcome == .completed && started.status?.settingsOperation == nil,
+                   "A newly active session must clear the previous settings result")
+        _ = command(.init(action: .stop))
+    }
+
     private static func thermalDraftUsesTheGeneralApplyAndCancel() throws {
         let environment = try SessionTestEnvironment()
         let model = environment.model()
@@ -592,6 +659,7 @@ import ServiceManagement
                    && cli?.settingsOperation?.message == "Wakecup stopped before the thermal cutoff could change.",
                    "Both automation clients must report the same stop reason and partial change as the panel")
 
+        let stopNoticeSequence = model.sessionNotice?.sequence
         let updated = automation.receive(.init(request: .init(action: .setThermalStop, thermalStopLevel: .serious),
                                                 viaMCP: false)).status
         try expect(updated?.settingsOperation?.outcome == .completed && updated?.settingsPartiallyApplied == false
@@ -599,6 +667,10 @@ import ServiceManagement
                    && updated?.message == updated?.sessionMessage
                    && updated?.message?.contains("before the thermal cutoff could change") == false,
                    "A later successful operation must replace the settings error and keep the actual stop reason")
+        let statusAfterRetry = model.sessionNotice
+        try expect(statusAfterRetry?.message.text(using: { $0 }) == updated?.sessionMessage
+                   && statusAfterRetry?.sequence == stopNoticeSequence,
+                   "The panel must remove the stale settings error without showing the stop notice again")
     }
 
     private static func updateInstallationRequiresAnIdleSession() throws {
@@ -617,6 +689,10 @@ import ServiceManagement
     }
 
     private static func run() throws {
+        try idleConfigureReportsPartialApplication(viaMCP: false)
+        try idleConfigureReportsPartialApplication(viaMCP: true)
+        try rejectedStartPreservesLastSettingsResult(viaMCP: false)
+        try rejectedStartPreservesLastSettingsResult(viaMCP: true)
         try updateInstallationRequiresAnIdleSession()
         try remoteThermalWritesFollowSettingsAdmission()
         try remoteThermalWriteChecksTheCurrentDeadline()

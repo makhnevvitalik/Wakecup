@@ -97,7 +97,7 @@ Keep ventilation clear when using closed-lid mode. Wakecup requests that macOS s
 
 Open the gear menu to change **Language**, enable **Open at Login**, or manage the icon and remaining time in the menu bar. **Show in Menu Bar** is on by default. To restore the hidden icon, open Wakecup from **Applications** or Spotlight, then enable **Show in Menu Bar** in the gear menu. Wakecup checks GitHub in the background at launch and every 24 hours while running. A blue dot on the menu bar icon signals a new release. An orange dot takes priority if sleep or brightness needs to be restored or if the selected helper needs an update. When Wakecup is idle, the **Update available** link below the app name opens the new release. While Wakecup is active, that line shows the session status. You can also check manually in **About… → Check for Updates**.
 
-When a release supports in-app installation, stop the session and click **Install Update** in **About…**. Wakecup verifies the download and restarts after replacing the app. If the app cannot be replaced in its current folder, use **Download and open DMG**. macOS may ask you to approve opening the updated version.
+When a release supports in-app installation, stop the session and click **Install** in **About…**. Wakecup verifies the download and restarts after replacing the app. If automatic installation is unavailable, click **Download DMG** and install the update manually. macOS may ask you to approve opening the updated version.
 
 ### CLI and MCP
 
@@ -231,7 +231,7 @@ Wakecup требует **macOS 14 или новее**.
 
 В меню шестерёнки можно выбрать **Язык**, включить **Запускать при входе**, настроить значок и остаток времени в строке меню. Пункт **Показывать в строке меню** включён по умолчанию. Чтобы вернуть скрытый значок, откройте Wakecup из папки **«Программы»** или через Spotlight, затем включите **Показывать в строке меню** в меню шестерёнки. Wakecup проверяет GitHub в фоне при запуске и каждые 24 часа, пока приложение запущено. Синяя точка на значке в строке меню сообщает о новом релизе. Оранжевая точка имеет приоритет, если нужно восстановить сон или яркость либо обновить выбранного помощника. Если вышла новая версия, под названием появится ссылка **Доступно обновление**. Пока Wakecup активен, на этой строке виден статус работы. Проверить обновления вручную можно через **О приложении… → Проверить обновления**.
 
-Если релиз можно установить из Wakecup, завершите сеанс и нажмите **Установить обновление** в окне **О приложении…**. Wakecup проверит скачанный архив, заменит приложение и перезапустится. Если папка недоступна для замены, воспользуйтесь кнопкой **Скачать и открыть DMG**. macOS может запросить подтверждение при открытии новой версии.
+Если релиз можно установить из Wakecup, завершите сеанс и нажмите **Установить** в окне **О приложении…**. Wakecup проверит скачанный архив, заменит приложение и перезапустится. Если автоматическая установка недоступна, нажмите **Скачать DMG** и установите обновление вручную. macOS может запросить подтверждение при открытии новой версии.
 
 ### CLI и MCP
 
