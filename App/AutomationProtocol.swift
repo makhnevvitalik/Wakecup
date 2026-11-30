@@ -28,6 +28,11 @@ struct AutomationEnvelope: Codable {
 }
 
 struct AutomationStatus: Codable {
+    struct SettingsOperation: Codable {
+        let outcome: AutomationReply.Outcome
+        let message: String?
+    }
+
     let phase: String
     let endTime: Date?
     let remainingSeconds: Int?
@@ -54,6 +59,8 @@ struct AutomationStatus: Codable {
     let message: String?
     var thermalStopLevel: ThermalStopLevel?
     var thermalStopConfirmationNeeded: Bool?
+    var settingsOperation: SettingsOperation?
+    var sessionMessage: String?
 }
 
 struct AutomationReply: Codable {

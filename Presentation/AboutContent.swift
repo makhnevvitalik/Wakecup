@@ -8,14 +8,26 @@ final class AboutContent {
     let view = NSView()
     let contentStack = NSStackView()
     let taglineLabel = NSTextField(wrappingLabelWithString: "")
-    let progressIndicator = NSProgressIndicator()
     let statusLabel = NSTextField(wrappingLabelWithString: "")
-    let statusRow = NSStackView()
-    let dismissStatusButton = NSButton()
+    let updateButton: NSButton
+    let refreshButton: NSButton
+    let releaseButton: NSButton
+    let installButton: NSButton
+    let licensesButton: NSButton
+
+    private let progressIndicator = NSProgressIndicator()
+    private let refreshIndicator = NSProgressIndicator()
+    private let checkActions = NSStackView()
+    private let releaseActions = NSStackView()
 
     init(name: String, icon: NSImage, tagline: String, copyright: String,
-         updateButton: NSButton, releaseButton: NSButton, gitHubButton: NSButton, licensesButton: NSButton,
-         statusIdentifier: String) {
+         updateButton: NSButton, refreshButton: NSButton, releaseButton: NSButton, installButton: NSButton,
+         gitHubButton: NSButton, licensesButton: NSButton, statusIdentifier: String) {
+        self.updateButton = updateButton
+        self.refreshButton = refreshButton
+        self.releaseButton = releaseButton
+        self.installButton = installButton
+        self.licensesButton = licensesButton
         let windowWidth = AppStyle.AboutLayout.width
         let contentWidth = windowWidth - 2 * AppStyle.Layout.windowInset
         let windowContent = self.view
@@ -53,41 +65,70 @@ final class AboutContent {
         licensesButton.contentTintColor = .linkColor
         licensesButton.font = AppStyle.Font.secondaryAction
 
-        progressIndicator.style = .spinning
-        progressIndicator.controlSize = .small
-        progressIndicator.isDisplayedWhenStopped = false
-        progressIndicator.isHidden = true
+        for indicator in [progressIndicator, refreshIndicator] {
+            indicator.style = .spinning
+            indicator.controlSize = .small
+            indicator.isDisplayedWhenStopped = false
+            indicator.isHidden = true
+        }
 
-        let actionStack = NSStackView(views: [updateButton, progressIndicator, gitHubButton])
-        actionStack.orientation = .horizontal
-        actionStack.alignment = .centerY
-        actionStack.spacing = AppStyle.AboutLayout.actionSpacing
-        actionStack.detachesHiddenViews = true
+        checkActions.orientation = .horizontal
+        checkActions.alignment = .centerY
+        checkActions.spacing = AppStyle.AboutLayout.actionSpacing
+        checkActions.addArrangedSubview(updateButton)
+        checkActions.addArrangedSubview(progressIndicator)
 
         statusLabel.isSelectable = false
         statusLabel.identifier = NSUserInterfaceItemIdentifier(statusIdentifier)
         statusLabel.font = AppStyle.Font.statusText
-        statusLabel.textColor = .secondaryLabelColor
         statusLabel.preferredMaxLayoutWidth = contentWidth
         statusLabel.lineBreakMode = .byWordWrapping
+        statusLabel.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
         statusLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: AppStyle.AboutLayout.statusHeight).isActive = true
-        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        AppStyle.configureMessageDismissButton(dismissStatusButton)
-        dismissStatusButton.identifier = NSUserInterfaceItemIdentifier("WakecupDismissUpdateError")
-        dismissStatusButton.isHidden = true
-        statusRow.orientation = .horizontal
-        statusRow.alignment = .top
-        statusRow.spacing = 4
-        statusRow.addArrangedSubview(statusLabel)
-        statusRow.addArrangedSubview(dismissStatusButton)
-        statusRow.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
+        statusLabel.isHidden = true
 
+        releaseButton.identifier = NSUserInterfaceItemIdentifier("WakecupAvailableRelease")
         releaseButton.isBordered = false
         releaseButton.contentTintColor = .linkColor
         releaseButton.font = AppStyle.Font.statusText
         releaseButton.alignment = .left
         releaseButton.cell?.lineBreakMode = .byTruncatingTail
-        releaseButton.isHidden = true
+        releaseButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        releaseButton.heightAnchor.constraint(greaterThanOrEqualToConstant: AppStyle.AboutLayout.statusHeight).isActive = true
+
+        refreshButton.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+        refreshButton.isBordered = false
+        refreshButton.contentTintColor = .secondaryLabelColor
+        refreshButton.identifier = NSUserInterfaceItemIdentifier("WakecupRefreshUpdate")
+        refreshButton.keyEquivalent = "\r"
+        refreshIndicator.identifier = NSUserInterfaceItemIdentifier("WakecupRefreshUpdateProgress")
+        let refreshSlot = NSView()
+        refreshSlot.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        refreshSlot.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        for indicatorOrButton in [refreshButton as NSView, refreshIndicator] {
+            indicatorOrButton.translatesAutoresizingMaskIntoConstraints = false
+            refreshSlot.addSubview(indicatorOrButton)
+            NSLayoutConstraint.activate([
+                indicatorOrButton.centerXAnchor.constraint(equalTo: refreshSlot.centerXAnchor),
+                indicatorOrButton.centerYAnchor.constraint(equalTo: refreshSlot.centerYAnchor)
+            ])
+        }
+        refreshButton.widthAnchor.constraint(equalTo: refreshSlot.widthAnchor).isActive = true
+        refreshButton.heightAnchor.constraint(equalTo: refreshSlot.heightAnchor).isActive = true
+
+        AppStyle.configureCompactButton(installButton)
+        installButton.identifier = NSUserInterfaceItemIdentifier("WakecupInstallUpdate")
+        installButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        installButton.isHidden = true
+
+        let releaseSpacer = NSView()
+        releaseSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        releaseActions.orientation = .horizontal
+        releaseActions.alignment = .centerY
+        releaseActions.spacing = 8
+        [releaseButton, releaseSpacer, refreshSlot, installButton].forEach(releaseActions.addArrangedSubview)
+        releaseActions.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
+        releaseActions.isHidden = true
 
         let name = AppStyle.makeAboutIdentityView(name: name,
                                              availableWidth: contentWidth - AppStyle.AboutLayout.iconSize
@@ -109,21 +150,18 @@ final class AboutContent {
         ])
         let footerSpacer = NSView()
         footerSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let footer = NSStackView(views: [licensesRow, footerSpacer, copyrightLabel])
+        let footer = NSStackView(views: [licensesRow, gitHubButton, footerSpacer, copyrightLabel])
         footer.orientation = .horizontal
         footer.alignment = .centerY
         footer.spacing = 8
 
-        [header, taglineLabel, actionStack, statusRow, releaseButton, footer].forEach(contentStack.addArrangedSubview)
+        footer.setCustomSpacing(14, after: licensesRow)
+        [header, taglineLabel, checkActions, releaseActions, statusLabel, footer].forEach(contentStack.addArrangedSubview)
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
         contentStack.spacing = AppStyle.AboutLayout.contentSpacing
         contentStack.setCustomSpacing(12, after: taglineLabel)
-        contentStack.setCustomSpacing(4, after: actionStack)
-        contentStack.setCustomSpacing(AppStyle.AboutLayout.statusFooterSpacing, after: statusRow)
-        contentStack.setCustomSpacing(AppStyle.AboutLayout.statusFooterSpacing, after: releaseButton)
-        releaseButton.widthAnchor.constraint(lessThanOrEqualTo: contentStack.widthAnchor).isActive = true
-        releaseButton.heightAnchor.constraint(greaterThanOrEqualToConstant: AppStyle.AboutLayout.statusHeight).isActive = true
+        contentStack.setCustomSpacing(AppStyle.AboutLayout.statusFooterSpacing, after: statusLabel)
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         windowContent.addSubview(contentStack)
         NSLayoutConstraint.activate([
@@ -135,4 +173,25 @@ final class AboutContent {
             contentStack.bottomAnchor.constraint(lessThanOrEqualTo: windowContent.bottomAnchor, constant: -AppStyle.AboutLayout.bottomInset)
         ])
     }
+
+    func showUpdates(hasRelease: Bool, checking: Bool, installing: Bool, showsFeedback: Bool) {
+        checkActions.isHidden = hasRelease
+        releaseActions.isHidden = !hasRelease
+        updateButton.isHidden = hasRelease
+        updateButton.isEnabled = !checking
+        releaseButton.isHidden = !hasRelease
+        refreshButton.isHidden = !hasRelease || checking
+        refreshButton.isEnabled = !checking && !installing
+        setProgress(progressIndicator, visible: checking && !hasRelease)
+        setProgress(refreshIndicator, visible: checking && hasRelease)
+        contentStack.setCustomSpacing(showsFeedback ? 4 : 14, after: hasRelease ? releaseActions : checkActions)
+    }
+
+    private func setProgress(_ progress: NSProgressIndicator, visible: Bool) {
+        guard progress.isHidden == visible else { return }
+        progress.isHidden = !visible
+        if visible { progress.startAnimation(nil) }
+        else { progress.stopAnimation(nil) }
+    }
+
 }

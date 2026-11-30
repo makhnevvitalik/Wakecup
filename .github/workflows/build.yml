@@ -86,6 +86,9 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     environment: release-signing
+    concurrency:
+      group: wakecup-publish-releases
+      queue: max
     permissions:
       contents: write
     steps:
@@ -93,12 +96,19 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require a matching version on main
+      - name: Require a matching version and ordered build number on main
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          python3 Tools/release_metadata.py --tag "$RELEASE_TAG"
+          set -euo pipefail
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          tags=$(mktemp "$RUNNER_TEMP/wakecup-published-tags.XXXXXXXX")
+          trap 'rm -f "$tags"' EXIT
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$tags"
+          python3 Tools/release_metadata.py --tag "$RELEASE_TAG" --published-tags "$tags"
       - name: Build signed universal packages
         id: packages
         env:
@@ -115,7 +125,9 @@ jobs:
           PACKAGE_DIRECTORY: ${{ steps.packages.outputs.directory }}
         run: |
           set -euo pipefail
-          assets=("$PACKAGE_DIRECTORY"/*.zip "$PACKAGE_DIRECTORY"/*.dmg "$PACKAGE_DIRECTORY/SHA256SUMS.txt")
+          manifest="$PACKAGE_DIRECTORY/Wakecup-update.json"
+          test -s "$manifest"
+          assets=("$PACKAGE_DIRECTORY"/*.zip "$PACKAGE_DIRECTORY"/*.dmg "$PACKAGE_DIRECTORY/SHA256SUMS.txt" "$manifest")
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
             gh release edit "$RELEASE_TAG" --verify-tag --title "Wakecup ${RELEASE_TAG#v}"

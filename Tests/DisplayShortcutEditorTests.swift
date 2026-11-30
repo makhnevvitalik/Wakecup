@@ -415,6 +415,9 @@ import AppKit
         editor.savePressed()
         try expect(attempts == 1 && editor.saveButton.isEnabled && !editor.didFinish,
                    "A transient registration failure must allow a deliberate retry")
+        let banner = try expectBanner(editor, tinted: AppStyle.Color.error)
+        try expect(banner.contentView?.subviews.contains { $0 is NSButton && !$0.isHidden } == false,
+                   "An inline save failure remains next to Save and has no dismiss control")
         let repeatReturn = event(key: 36, window: editor.window, isRepeat: true)
         try expect(editor.handleKeyDown(repeatReturn) == nil && attempts == 1,
                    "Holding Return must not retry registration when focus is on another control")

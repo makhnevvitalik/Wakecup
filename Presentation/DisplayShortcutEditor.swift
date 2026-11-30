@@ -116,9 +116,6 @@ final class DisplayShortcutCaptureBox: NSBox {
         captureContent.translatesAutoresizingMaskIntoConstraints = false
         captureBox.contentView!.addSubview(captureContent)
         feedback.label.identifier = NSUserInterfaceItemIdentifier("WakecupDisplayShortcutError")
-        feedback.dismissButton.target = self
-        feedback.dismissButton.action = #selector(dismissSaveError)
-        feedback.dismissButton.identifier = NSUserInterfaceItemIdentifier("WakecupDismissShortcutError")
         for button in [clearButton, cancelButton, saveButton] {
             AppStyle.configureCompactButton(button)
             button.target = self
@@ -296,10 +293,6 @@ final class DisplayShortcutCaptureBox: NSBox {
         }
     }
 
-    @objc private func dismissSaveError() {
-        saveError = nil
-        refresh()
-    }
     @objc func cancelPressed() { complete() }
     func windowShouldClose(_ sender: NSWindow) -> Bool { complete(); return false }
 
@@ -335,7 +328,7 @@ final class DisplayShortcutCaptureBox: NSBox {
         } else if systemConflict {
             showFeedback(localized("display.shortcut.systemConflict"))
         } else if let saveError {
-            feedback.show(saveError, detail: nil, style: .error, dismissTitle: localized("Dismiss message"))
+            showFeedback(saveError)
         } else if let warning {
             showFeedback(warning.title, detail: warning.detail, style: .warning)
         } else if requiresShortcut {

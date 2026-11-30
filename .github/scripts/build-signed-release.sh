@@ -51,4 +51,12 @@ security find-identity -v -p codesigning "$keychain" | awk -v expected="$identit
 ' || { echo 'Configured certificate is not a valid signing identity' >&2; exit 1; }
 export WAKECUP_SIGNING_IDENTITY="$identity"
 export WAKECUP_REQUIRE_RELEASE_SIGNING=1
+update_certificate="$(openssl x509 -in "$work/certificate.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':')"
+[[ "$update_certificate" == 5A060A3BFFBAF8E156E523D180BF68FB3DB98367A2D86D76557345EDEF9D657E ]] || {
+  echo 'Update certificate does not match the pin in Wakecup.' >&2; exit 1
+}
+# The existing release key signs archive metadata in the temporary, private release workspace.
+/usr/bin/openssl pkcs12 -in "$work/signing.p12" -nocerts -nodes -passin env:SIGNING_CERTIFICATE_PASSWORD |
+  /usr/bin/openssl pkey -out "$work/update-signing.key"
+export WAKECUP_UPDATE_SIGNING_KEY="$work/update-signing.key"
 ./build-release.sh

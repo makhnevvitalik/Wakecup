@@ -10,7 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let sleepHelp = SleepHelpWindowController()
     private let mcpSetup = MCPSetupWindowController()
     private let updates = UpdateChecker()
-    private lazy var about = AboutWindowController(updates: updates)
+    private lazy var installation = UpdateInstallation(model: model, prepare: UpdatePreparation.prepare,
+        openDiskImage: { NSWorkspace.shared.open($0) }, restart: { NSApp.terminate(nil) })
+    private lazy var about = AboutWindowController(updates: updates, installer: installation)
     var status: NSStatusItem!
     private let statusBadge = StatusBadge()
     private var statusIconObservation: AnyCancellable?
@@ -145,10 +147,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let waiting = model.prepareToQuit {
-            DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) }
+        let reply = { DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) } }
+        if installation.cancelPreparationForQuit(then: { [model] in
+            if !model.prepareToQuit(completion: reply) { reply() }
+        }) {
+            return .terminateLater
         }
-        return waiting ? .terminateLater : .terminateNow
+        return model.prepareToQuit(completion: reply) ? .terminateLater : .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) { model.stop() }

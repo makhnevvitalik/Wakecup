@@ -246,8 +246,22 @@ import SwiftUI
         model.tick()
         model.selectDisplayMode(.mayTurnOff)
         model.applySettingsDraft()
-        _ = try layout("closed-active")
+        let closedActiveSize = try layout("closed-active")
         try checkControls(enabled: true)
+        let thermalControl = try files.read("control.json", as: SessionControl.self)
+        try files.write("Unreadable test control", to: "control.json")
+        model.setThermalStopLevel(.serious)
+        let thermalFailureSize = try layout("thermal-command-error")
+        let thermalFeedback = SessionFeedback.current(for: model, placement: .footer)
+        try expect(thermalFeedback?.text == localized("Could not change the thermal cutoff.")
+                   && thermalFeedback?.resultSequence != nil
+                   && abs(thermalFailureSize.height - closedActiveSize.height - footerNoticeHeight) < 1,
+                   "A failed thermal command must add only the ordinary results row")
+        try files.write(thermalControl, to: "control.json")
+        model.setThermalStopLevel(.critical)
+        _ = try layout("closed-active-after-command")
+        try expect(SessionFeedback.current(for: model, placement: .footer) == nil,
+                   "A successful retry must remove the old command error")
         let beforePending = host.view.fittingSize
         model.editThreshold(25)
         model.selectDisplayMode(.keepOn)

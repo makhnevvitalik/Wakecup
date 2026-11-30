@@ -94,6 +94,16 @@ swiftc "$project_root/Core/AppVersion.swift" "$project_root/Application/UpdateCh
   "$project_root/Tests/UpdateTests.swift" -o "$project_root/.build/update-tests" \
   -module-cache-path "$project_root/.build/module-cache"
 "$project_root/.build/update-tests"
+swiftc "$project_root/Core/AppVersion.swift" "$project_root/System/UpdatePackage.swift" \
+  "$project_root/System/UpdateTransaction.swift" "$project_root/Tests/UpdatePackageTests.swift" \
+  -o "$project_root/.build/update-package-tests" -module-cache-path "$project_root/.build/module-cache"
+"$project_root/.build/update-package-tests"
+swiftc "$project_root"/Core/*.swift "$project_root"/System/*.swift "$project_root"/Application/*.swift "$project_root/.build/HelperBuildIdentity.swift" \
+  "$project_root/App/AutomationSocket.swift" "$project_root/App/AutomationProtocol.swift" "$project_root/App/UpdateInstallerProcess.swift" \
+  "$project_root/Presentation/ModelessAlert.swift" "$project_root/Presentation/UpdateFailurePrompt.swift" \
+  "$project_root/Tests/HelperTestModel.swift" "$project_root/Tests/UpdateInstallationTests.swift" -o "$project_root/.build/update-installation-tests" \
+  -module-cache-path "$project_root/.build/module-cache" -framework AppKit -framework IOKit -framework ServiceManagement
+"$project_root/.build/update-installation-tests"
 python3 -m unittest discover -s "$project_root/Tests" -p 'test_*.py'
 swiftc "$project_root"/Core/*.swift "$project_root"/System/*.swift "$project_root"/Application/*.swift "$project_root/.build/HelperBuildIdentity.swift" \
   "$project_root/Presentation/HelperInteraction.swift" "$project_root/Tests/HelperTestModel.swift" \

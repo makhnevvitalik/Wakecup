@@ -56,15 +56,11 @@ private struct SleepHelpView: View {
                             Button(localized("Open guide separately"), action: openGuideSeparately)
                                 .font(Font(AppStyle.Font.secondaryAction)).buttonStyle(.link)
                             if feedback.openFailed {
-                                HStack(alignment: .top, spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(localized("Could not open the guide separately.")).foregroundStyle(.red)
-                                        Text(localized("Select and copy the guide text before quitting Wakecup."))
-                                            .foregroundStyle(.secondary)
-                                    }.font(Font(AppStyle.Font.supportingText))
-                                    Spacer(minLength: 0)
-                                    DismissMessageButton { feedback.openFailed = false }
-                                }
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(localized("Could not open the guide separately.")).foregroundStyle(.red)
+                                    Text(localized("Select and copy the guide text before quitting Wakecup."))
+                                        .foregroundStyle(.secondary)
+                                }.font(Font(AppStyle.Font.supportingText))
                             }
                         }
                         Text(section.text).font(Font(AppStyle.Font.body)).fixedSize(horizontal: false, vertical: true)

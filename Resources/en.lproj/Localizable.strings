@@ -48,8 +48,6 @@ When this is off, Wakecup only works while external power is connected. Unpluggi
 	<string>Check for Updates</string>
 	<key>Check the result</key>
 	<string>Check that the sleep block is off</string>
-	<key>Checking GitHub for updates…</key>
-	<string>Checking GitHub for updates…</string>
 	<key>Checking…</key>
 	<string>Checking…</string>
 	<key>Copy</key>
@@ -64,10 +62,6 @@ When this is off, Wakecup only works while external power is connected. Unpluggi
 	<string>Could not change sleep mode.</string>
 	<key>Could not commit session state.</key>
 	<string>Could not commit session state.</string>
-	<key>Could not contact GitHub. Please try again.</key>
-	<string>Could not contact GitHub. Please try again.</string>
-	<key>Could not determine the installed app version.</key>
-	<string>Could not determine the installed app version.</string>
 	<key>Could not establish session process identities.</key>
 	<string>Could not establish session process identities.</string>
 	<key>Could not open the session directory.</key>
@@ -94,14 +88,6 @@ When this is off, Wakecup only works while external power is connected. Unpluggi
 	<string>Could not write session state.</string>
 	<key>Duration</key>
 	<string>Duration</string>
-	<key>GitHub returned HTTP %d.</key>
-	<string>GitHub returned HTTP %d.</string>
-	<key>GitHub returned an invalid response.</key>
-	<string>GitHub returned an invalid response.</string>
-	<key>GitHub returned invalid update information.</key>
-	<string>GitHub returned invalid update information.</string>
-	<key>GitHub’s request limit was reached. Please try again later.</key>
-	<string>GitHub’s request limit was reached. Please try again later.</string>
 	<key>If your Mac still stays awake</key>
 	<string>If the block is off but your Mac still will not sleep</string>
 	<key>If your Mac stops sleeping</key>
@@ -156,8 +142,6 @@ When this is off, Wakecup only works while external power is connected. Unpluggi
 	<string>Returning control to macOS…</string>
 	<key>Restore brightness</key>
 	<string>Restore brightness</string>
-	<key>Could not restore brightness.</key>
-	<string>Could not restore brightness.</string>
 	<key>Press %@ to restore brightness.</key>
 	<string>Press %@ to restore brightness.</string>
 	<key>Wakecup — restore brightness</key>
@@ -1070,5 +1054,37 @@ During installation, macOS asks for administrator permission. Your password is n
 	<string>Continue</string>
 	<key>Wakecup stopped before the thermal cutoff could change.</key>
 	<string>Wakecup stopped before the thermal cutoff could change.</string>
+	<key>Download and open DMG</key>
+	<string>Download and open DMG</string>
+	<key>Could not check for updates</key>
+	<string>Could not check for updates</string>
+	<key>Preparing…</key>
+	<string>Preparing…</string>
+	<key>Download DMG</key>
+	<string>Download DMG</string>
+	<key>Preparing update…</key>
+	<string>Preparing update…</string>
+	<key>Stop Wakecup and restore normal sleep and brightness before updating.</key>
+	<string>Stop Wakecup and restore normal sleep and brightness before updating.</string>
+	<key>Wakecup can’t replace the app in this location. Install the update from the DMG.</key>
+	<string>Wakecup can’t replace the app in this location. Install the update from the DMG.</string>
+	<key>Could not verify the update. Try checking for updates again.</key>
+	<string>Could not verify the update. Try checking for updates again.</string>
+	<key>Could not prepare the update. Please try again.</key>
+	<string>Could not prepare the update. Please try again.</string>
+	<key>Could not finish installing the update.</key>
+	<string>Could not finish installing the update.</string>
+	<key>Try downloading the DMG from the release page.</key>
+	<string>Try downloading the DMG from the release page.</string>
+	<key>Wakecup kept a copy of the previous version.</key>
+	<string>Wakecup kept a copy of the previous version.</string>
+	<key>Show previous version</key>
+	<string>Show previous version</string>
+	<key>The previous version of Wakecup was restored. To update, open the DMG and move Wakecup to Applications.</key>
+	<string>The previous version of Wakecup was restored. To update, open the DMG and move Wakecup to Applications.</string>
+	<key>To update, open the DMG and move Wakecup to Applications.</key>
+	<string>To update, open the DMG and move Wakecup to Applications.</string>
+	<key>Could not download or open the DMG.</key>
+	<string>Could not download or open the DMG.</string>
 </dict>
 </plist>

@@ -25,10 +25,14 @@ enum AutomationMCP {
             var schema: [String: Any] = ["type": "object", "properties": properties,
                                          "required": required, "additionalProperties": false]
             if action == .start {
-                var startProperties = properties
-                startProperties["indefinite"] = ["type": "boolean", "const": true]
-                schema["properties"] = startProperties
                 schema["oneOf"] = AutomationMCP.startEndTimeFields.map { ["required": [$0]] }
+            } else if action == .configure {
+                schema["minProperties"] = 1
+                schema["not"] = ["anyOf": [
+                    ["required": ["seconds", "until"]],
+                    ["required": ["seconds", "indefinite"]],
+                    ["required": ["until", "indefinite"]]
+                ]]
             }
             return ["name": "wakecup_" + name, "description": description,
                     "inputSchema": schema,
@@ -41,7 +45,7 @@ enum AutomationMCP {
     private static let settings: [String: [String: Any]] = [
         "seconds": ["type": "integer", "minimum": EndTimeSelection.minimumDurationSeconds, "description": "Duration in seconds from now"],
         "until": ["type": "string", "description": "ISO-8601 end time with time zone"],
-        "indefinite": ["type": "boolean"],
+        "indefinite": ["type": "boolean", "const": true],
         "allowBattery": ["type": "boolean"],
         "threshold": ["type": "integer", "minimum": 10, "maximum": 90],
         "closedLid": ["type": "boolean"],
@@ -49,7 +53,7 @@ enum AutomationMCP {
     ]
 
     private static let tools = [
-        Tool(.status, "Read Wakecup's current timer, power, lid, display, thermal cutoff and helper state."),
+        Tool(.status, "Read Wakecup's current timer, power, lid, display, thermal cutoff and helper state, and the latest settings operation."),
         Tool(.start, "Start Wakecup. Supply exactly one of seconds, until, or indefinite=true. Optional settings override the saved choices.", settings),
         Tool(.stop, "Stop the current Wakecup timer and restore sleep and brightness."),
         Tool(.adjust, "Add or subtract at least \(EndTimeSelection.minimumDurationSeconds) seconds from an active timer with a deadline.", [
@@ -58,7 +62,7 @@ enum AutomationMCP {
                 ["maximum": -EndTimeSelection.minimumDurationSeconds]
             ]]
         ], required: ["seconds"]),
-        Tool(.configure, "Apply timer, battery, lid or display changes. The response may be pending while Wakecup waits for macOS.", settings),
+        Tool(.configure, "Apply at least one timer, battery, lid or display setting. Supply at most one of seconds, until, or indefinite=true. The response may be pending while Wakecup waits for macOS.", settings),
         Tool(.setThermalStop, "Set the thermal cutoff. On confirmation_required, show the risk message to the user in chat and retry with acceptThermalRisk=true only after their explicit consent. The explicit acknowledgement is saved before attempting the change.", [
             "thermalStopLevel": ["type": "string", "enum": ThermalStopLevel.allCases.map(\.rawValue)],
             "acceptThermalRisk": ["type": "boolean", "description": "Set to true only after the user explicitly confirms the risk of disabling the cutoff."]
@@ -89,8 +93,8 @@ enum AutomationMCP {
             return 1
         }
 
-        // Keep stdio open during a short app restart. A successful probe
-        // without the original grant still disconnects the client immediately.
+        // Keep stdio open during a short restart of the same Wakecup build.
+        // A new build or revoked grant disconnects this bridge.
         let watcher = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "local.wakecup.mcp"))
         watcher.schedule(deadline: .now() + 1, repeating: .seconds(1), leeway: .milliseconds(100))
         var unreachableSince: TimeInterval?
@@ -170,17 +174,15 @@ enum AutomationMCP {
                   params["arguments"] == nil || params["arguments"] is [String: Any] else {
                 return error(id, -32602, "Invalid tool or arguments")
             }
-            let command: AutomationRequest
+            let reply: AutomationReply
             do {
-                command = try self.command(for: tool, arguments: params["arguments"] as? [String: Any] ?? [:])
+                reply = send(try command(for: tool, arguments: params["arguments"] as? [String: Any] ?? [:]))
             } catch {
                 let message = error is DecodingError
                     ? "Check argument types and values against the tool schema. Pass valid dates as ISO-8601 with a time zone."
                     : error.localizedDescription
-                result = ["content": [["type": "text", "text": message]], "isError": true]
-                return ["jsonrpc": "2.0", "id": id, "result": result]
+                reply = AutomationReply(outcome: .rejected, message: message)
             }
-            let reply = send(command)
             guard let encoded = try? AutomationJSON.encode(reply) else {
                 return error(id, -32603, "Could not encode the Wakecup response.")
             }

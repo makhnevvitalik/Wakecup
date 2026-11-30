@@ -42,6 +42,9 @@ mkdir -p "$stage/dmg"
 release=$(/usr/bin/mktemp -d "$release_dir/Wakecup-$version-$build-XXXXXXXX")
 /bin/mv "$stage/Wakecup.app" "$stage/$stem.zip" "$stage/$stem.dmg" "$release/"
 (cd "$release"; /usr/bin/shasum -a 256 *.zip *.dmg > SHA256SUMS.txt)
+if [[ -n "${WAKECUP_UPDATE_SIGNING_KEY:-}" ]]; then
+  python3 "$project_root/Tools/sign_update_manifest.py" "$release" "$WAKECUP_UPDATE_SIGNING_KEY"
+fi
 print -r -- "Prepared local release artifacts: $release"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   print -r -- "directory=$release" >> "$GITHUB_OUTPUT"

@@ -31,7 +31,7 @@ struct SessionActionsView: View {
                     model.applySettingsDraft()
                 }
                 .prominentSessionAction()
-                .disabled(!model.canApplySettingsDraft || model.closedLidChangeBlocked || model.draftPowerRestriction != nil)
+                .disabled(!model.canApplySettingsDraft)
                 .accessibilityIdentifier("WakecupApplySettings")
             }
         } else if let seconds = model.backlightCountdown {
@@ -47,7 +47,7 @@ struct SessionActionsView: View {
     private var primaryButton: some View {
         let helper = model.helperStatus
         return button(actionTitle, action: performPrimaryAction)
-            .disabled(model.isRestarting || helper.working || model.statusPhase.showsProgress
+            .disabled(model.installingUpdate || model.isRestarting || helper.working || model.statusPhase.showsProgress
                 || (model.needsRecovery && model.busy)
                 || (!model.busy && !model.needsRecovery && !model.needsBrightnessRecovery
                     && (model.startPowerRestriction != nil || model.startThermalRestricted || model.isDisplayTransitioning || !model.durationInputIsValid

@@ -45,6 +45,9 @@ struct AutomationTransportTests {
         func call(_ value: String) -> [String: Any]? {
             AutomationMCP.handle(Data(value.utf8), initialized: &initialized) { request in
                 commands.append(request.action)
+                if request.action == .configure, request.threshold == 5 {
+                    return AutomationReply(outcome: .rejected, message: "Battery threshold must be 10–90%.")
+                }
                 if request.action == .setShortcut { precondition(request.shortcut?.current?.displayName == "⇧⌘F2") }
                 return AutomationReply(outcome: .pending, message: "Test")
             }
@@ -71,6 +74,15 @@ struct AutomationTransportTests {
         let choices = schema?["oneOf"] as? [[String: [String]]]
         precondition(choices?.compactMap { $0["required"] } == [["seconds"], ["until"], ["indefinite"]])
         precondition(properties?["indefinite"]?["const"] as? Bool == true)
+        let configureTool = tools?.first { $0["name"] as? String == "wakecup_configure" }
+        let configureSchema = configureTool?["inputSchema"] as? [String: Any]
+        let configureProperties = configureSchema?["properties"] as? [String: [String: Any]]
+        let excluded = (configureSchema?["not"] as? [String: [[String: [String]]]])?["anyOf"]
+        precondition(configureSchema?["minProperties"] as? Int == 1)
+        precondition(configureProperties?["indefinite"]?["const"] as? Bool == true)
+        precondition(excluded?.compactMap { $0["required"] }
+                     == [["seconds", "until"], ["seconds", "indefinite"], ["until", "indefinite"]])
+        precondition((try? AutomationCLI.parse(["configure"])) == nil)
 
         for arguments in ["{}", #"{"indefinite":false}"#, #"{"seconds":60,"indefinite":true}"#,
                           #"{"seconds":60,"indefinite":false}"#, #"{"until":"tomorrow"}"#, #"{"until":"2030-11-31T08:00:00Z"}"#] {
@@ -126,6 +138,19 @@ struct AutomationTransportTests {
         precondition((try? AutomationCLI.parse(["start", "2030-11-31T08:00:00Z"])) == nil)
         precondition((try? AutomationCLI.parse(["start", "2030-02-29T08:00:00+04:00"])) == nil)
         precondition((try? AutomationCLI.parse(["start", "2032-02-29T08:00:00.125+0400"]))?.until != nil)
+        let commandsBeforeInvalidConfigure = commands.count
+        for (arguments, expectedMessage) in [(#"{"threshold":"35"}"#, "Check argument types"),
+                                             (#"{"threshold":5}"#, "Battery threshold")] {
+            let response = call(#"{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"wakecup_configure","arguments":\#(arguments)}}"#)
+            guard let result = response?["result"] as? [String: Any],
+                  let content = result["content"] as? [[String: String]], let payload = content.first?["text"] else {
+                throw WakecupError(message: "Expected an MCP tool result")
+            }
+            let rejected = try AutomationJSON.decode(AutomationReply.self, from: Data(payload.utf8))
+            precondition(result["isError"] as? Bool == true && response?["error"] == nil)
+            precondition(rejected.outcome == .rejected && rejected.message?.contains(expectedMessage) == true)
+        }
+        precondition(commands.count == commandsBeforeInvalidConfigure + 1 && commands.last == .configure)
         print("PASS: MCP handshake, tool discovery, validation and CLI duration parsing")
     }
 

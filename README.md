@@ -97,6 +97,8 @@ Keep ventilation clear when using closed-lid mode. Wakecup requests that macOS s
 
 Open the gear menu to change **Language**, enable **Open at Login**, or manage the icon and remaining time in the menu bar. **Show in Menu Bar** is on by default. To restore the hidden icon, open Wakecup from **Applications** or Spotlight, then enable **Show in Menu Bar** in the gear menu. Wakecup checks GitHub in the background at launch and every 24 hours while running. A blue dot on the menu bar icon signals a new release. An orange dot takes priority if sleep or brightness needs to be restored or if the selected helper needs an update. When Wakecup is idle, the **Update available** link below the app name opens the new release. While Wakecup is active, that line shows the session status. You can also check manually in **About… → Check for Updates**.
 
+When a release supports in-app installation, stop the session and click **Install Update** in **About…**. Wakecup verifies the download and restarts after replacing the app. If the app cannot be replaced in its current folder, use **Download and open DMG**. macOS may ask you to approve opening the updated version.
+
 ### CLI and MCP
 
 The command line and MCP both control the Wakecup timer shown in the menu bar. Open Wakecup, or start it in the background with the CLI's `start` command.
@@ -111,6 +113,8 @@ The command line and MCP both control the Wakecup timer shown in the menu bar. O
 Set a new end time at least 10 seconds ahead and within the next 30 days. For an exact time, use ISO-8601 with a time zone, for example `2030-01-01T12:00:00+05:00`. To extend or shorten the timer, specify at least 10 seconds.
 
 The CLI returns JSON. Exit code `0` covers `completed`, `pending`, and `partiallyApplied`. A rejected command exits with `1`. If Wakecup may have received the command but the reply was lost, the outcome is `unknown` and the CLI exits with `2`. Both CLI and MCP report `unknown` in the reply. Check `status` before repeating a `pending` or `unknown` command. A `partiallyApplied` reply means some changes may already be active. Check the returned status and retry only the settings that did not change.
+
+The status fields show the settings currently in effect. `settingsOperation` contains the progress or outcome of the latest accepted settings change, with a message when available. A new accepted change replaces that outcome, and a new session starts with no settings outcome. If the session stopped with a reason, `sessionMessage` reports it separately.
 
 To set the thermal cutoff, use `thermal-stop critical`, `thermal-stop serious`, or `thermal-stop disabled` in the CLI, or call `wakecup_set_thermal_stop` in MCP with `thermalStopLevel`. If the first request to disable it returns `confirmation_required`, read the warning and repeat the CLI command with `--accept-thermal-risk`. In MCP, the agent shows the warning in chat and sends `acceptThermalRisk: true` after the user explicitly agrees. Wakecup saves the acknowledgement before attempting the change. A failed change can be retried without confirming again. The timer, battery cutoff, and built-in macOS protection remain active.
 
@@ -135,7 +139,7 @@ command = "/Applications/Wakecup.app/Contents/MacOS/Wakecup"
 args = ["--cli", "mcp"]
 ```
 
-Wakecup must be running with **Enable MCP** selected for the server to start. An existing client can reconnect after a brief Wakecup restart. If a command loses its reply, check status before retrying. Turning MCP off disconnects clients. After turning it back on, reconnect the client. The timer and CLI stay available.
+Wakecup must be running with **Enable MCP** selected for the server to start. An existing client can reconnect after a brief restart of the same Wakecup build. After updating Wakecup, reconnect the MCP server in your client to load the tools from the new build. If a command loses its reply, check status before retrying. Turning MCP off disconnects clients. After turning it back on, reconnect the client. The timer and CLI stay available.
 
 ### If your Mac does not sleep after Wakecup is off
 
@@ -227,6 +231,8 @@ Wakecup требует **macOS 14 или новее**.
 
 В меню шестерёнки можно выбрать **Язык**, включить **Запускать при входе**, настроить значок и остаток времени в строке меню. Пункт **Показывать в строке меню** включён по умолчанию. Чтобы вернуть скрытый значок, откройте Wakecup из папки **«Программы»** или через Spotlight, затем включите **Показывать в строке меню** в меню шестерёнки. Wakecup проверяет GitHub в фоне при запуске и каждые 24 часа, пока приложение запущено. Синяя точка на значке в строке меню сообщает о новом релизе. Оранжевая точка имеет приоритет, если нужно восстановить сон или яркость либо обновить выбранного помощника. Если вышла новая версия, под названием появится ссылка **Доступно обновление**. Пока Wakecup активен, на этой строке виден статус работы. Проверить обновления вручную можно через **О приложении… → Проверить обновления**.
 
+Если релиз можно установить из Wakecup, завершите сеанс и нажмите **Установить обновление** в окне **О приложении…**. Wakecup проверит скачанный архив, заменит приложение и перезапустится. Если папка недоступна для замены, воспользуйтесь кнопкой **Скачать и открыть DMG**. macOS может запросить подтверждение при открытии новой версии.
+
 ### CLI и MCP
 
 CLI и MCP управляют тем же таймером, что и панель Wakecup. Откройте приложение или запустите его в фоне командой CLI `start`.
@@ -240,7 +246,9 @@ CLI и MCP управляют тем же таймером, что и панел
 
 Выберите время остановки в пределах ближайших 30 дней. До него должно оставаться не меньше 10 секунд. Точное время укажите в формате ISO-8601 с часовым поясом, например `2030-01-01T12:00:00+05:00`. Продлить или сократить таймер можно минимум на 10 секунд.
 
-CLI возвращает результат в JSON. Код выхода `0` соответствует результатам `completed`, `pending` и `partiallyApplied`. Отклонённая команда возвращает код `1`. Если Wakecup мог получить команду, но ответ потерялся, результат будет `unknown`, а код выхода CLI — `2`. Результат `unknown` возвращают и CLI, и MCP. Перед повтором команды с результатом `pending` или `unknown` проверьте `status`. При ответе `partiallyApplied` изменения таймера или питания могли уже вступить в силу. Повторите только изменение подсветки.
+CLI возвращает результат в JSON. Код выхода `0` соответствует результатам `completed`, `pending` и `partiallyApplied`. Отклонённая команда возвращает код `1`. Если Wakecup мог получить команду, но ответ потерялся, результат будет `unknown`, а код выхода CLI — `2`. Результат `unknown` возвращают и CLI, и MCP. Перед повтором команды с результатом `pending` или `unknown` проверьте `status`. При ответе `partiallyApplied` часть изменений могла уже вступить в силу. Сверьте значения в статусе и повторите только те изменения, которые не применились.
+
+Поля статуса показывают действующие настройки. В `settingsOperation` видны ход или итог последнего принятого изменения настроек и пояснение, если оно есть. Следующее принятое изменение заменяет этот итог, а новый сеанс начинается без него. Если сеанс завершился с указанием причины, она доступна отдельно в `sessionMessage`.
 
 Если в статусе указано `needsRecovery: true`, выполните `restore-sleep` в CLI или `wakecup_restore_sleep` в MCP. Во время восстановления статус показывает фазу `recovering`. Для работы с закрытой крышкой и управления помощником macOS может запросить разрешение администратора.
 
@@ -257,7 +265,7 @@ CLI возвращает результат в JSON. Код выхода `0` с�
 
 Если удобнее настроить подключение вручную, добавьте [блок конфигурации](#connect-wakecup-to-codex) в файл `~/.codex/config.toml`.
 
-Сервер запускается, когда Wakecup открыт и MCP включён. После короткого перезапуска Wakecup существующее подключение восстанавливается. Если ответ на команду потерялся, проверьте статус перед повтором. Если выключить MCP в меню, подключение закроется. После повторного включения подключите клиент снова. Таймер и CLI останутся доступны.
+Сервер запускается, когда Wakecup открыт и MCP включён. После короткого перезапуска той же сборки Wakecup существующее подключение восстанавливается. После обновления Wakecup заново подключите MCP-сервер в клиенте, чтобы загрузить инструменты новой сборки. Если ответ на команду потерялся, проверьте статус перед повтором. Если выключить MCP в меню, подключение закроется. После повторного включения подключите клиент снова. Таймер и CLI останутся доступны.
 
 ### Если Wakecup выключен, а Mac не засыпает
 

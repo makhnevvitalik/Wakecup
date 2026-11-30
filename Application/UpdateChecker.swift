@@ -15,6 +15,13 @@ enum UpdateCheckFailure: Equatable {
 struct AvailableRelease: Equatable {
     let tag: String
     let url: URL
+    let canInstall: Bool
+
+    init(tag: String, url: URL, canInstall: Bool = false) {
+        self.tag = tag
+        self.url = url
+        self.canInstall = canInstall
+    }
 }
 
 enum UpdateCheckResult: Equatable {
@@ -39,7 +46,7 @@ final class UpdateChecker: ObservableObject {
 
     nonisolated static let automaticCheckInterval: Duration = .seconds(24 * 60 * 60)
 
-    @Published private(set) var state = State.idle
+    private(set) var state = State.idle
     @Published private(set) var availableRelease: AvailableRelease?
     private var automaticChecks: Task<Void, Never>?
     private let currentVersion: () -> String?
@@ -88,6 +95,7 @@ final class UpdateChecker: ObservableObject {
                 self.requestID = nil
                 self.task = nil
                 let result = Self.evaluate(data: data, response: response, error: error, currentVersion: version)
+                // Publish each confirmation, including an unchanged version or the absence of a release.
                 switch result {
                 case let .updateAvailable(release): self.availableRelease = release
                 case .upToDate, .notPublished: self.availableRelease = nil
@@ -126,7 +134,10 @@ final class UpdateChecker: ObservableObject {
         guard let currentVersion, let current = AppVersion(currentVersion) else { return .failure(.currentVersion) }
         guard latest > current else { return .upToDate }
         let url = release.htmlURL.flatMap(trustedReleaseURL) ?? latestReleaseURL
-        return .updateAvailable(AvailableRelease(tag: release.tagName, url: url))
+        let tag = release.tagName
+        let hasSignedUpdate = tag.hasPrefix("v") && AppVersion(String(tag.dropFirst())) != nil
+            && release.assets?.contains(where: { $0.name == "Wakecup-update.json" }) == true
+        return .updateAvailable(AvailableRelease(tag: tag, url: url, canInstall: hasSignedUpdate))
     }
 
     private struct Release: Decodable {
@@ -134,8 +145,10 @@ final class UpdateChecker: ObservableObject {
         let htmlURL: String?
         let prerelease: Bool?
         let draft: Bool?
+        let assets: [Asset]?
+        struct Asset: Decodable { let name: String }
         enum CodingKeys: String, CodingKey {
-            case tagName = "tag_name", htmlURL = "html_url", prerelease, draft
+            case tagName = "tag_name", htmlURL = "html_url", prerelease, draft, assets
         }
     }
 

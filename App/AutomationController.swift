@@ -4,21 +4,29 @@ import Foundation
 final class AutomationController {
     private static let mcpKey = "mcpEnabled"
     private static let mcpSessionKey = "mcpSession"
+    private static let mcpBuildKey = "mcpSessionBuild"
+    private static var currentBuild: String {
+        let bundle = Bundle.main
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "local"
+        let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        return "\(version):\(build)"
+    }
     private unowned let model: SessionModel
     private let defaults: UserDefaults
+    private let build: String
     private var mcpSession: UUID?
 
-    init(model: SessionModel, defaults: UserDefaults = .standard) {
+    init(model: SessionModel, defaults: UserDefaults = .standard, build: String = AutomationController.currentBuild) {
         self.model = model
         self.defaults = defaults
+        self.build = build
         guard defaults.bool(forKey: Self.mcpKey) else { return }
-        if let stored = defaults.string(forKey: Self.mcpSessionKey), let session = UUID(uuidString: stored) {
+        if defaults.string(forKey: Self.mcpBuildKey) == build,
+           let stored = defaults.string(forKey: Self.mcpSessionKey), let session = UUID(uuidString: stored) {
             mcpSession = session
         } else {
-            // Older builds persisted only the enabled setting.
-            let session = UUID()
-            defaults.set(session.uuidString, forKey: Self.mcpSessionKey)
-            mcpSession = session
+            // A running bridge keeps the tool definitions from the build that launched it.
+            renewMCPSession()
         }
     }
 
@@ -26,17 +34,22 @@ final class AutomationController {
         get { mcpSession != nil }
         set {
             guard newValue != mcpEnabled else { return }
+            defaults.set(newValue, forKey: Self.mcpKey)
             if newValue {
-                let session = UUID()
-                defaults.set(session.uuidString, forKey: Self.mcpSessionKey)
-                defaults.set(true, forKey: Self.mcpKey)
-                mcpSession = session
+                renewMCPSession()
             } else {
-                defaults.set(false, forKey: Self.mcpKey)
                 defaults.removeObject(forKey: Self.mcpSessionKey)
+                defaults.removeObject(forKey: Self.mcpBuildKey)
                 mcpSession = nil
             }
         }
+    }
+
+    private func renewMCPSession() {
+        let session = UUID()
+        defaults.set(session.uuidString, forKey: Self.mcpSessionKey)
+        defaults.set(build, forKey: Self.mcpBuildKey)
+        mcpSession = session
     }
 
     func receive(_ envelope: AutomationEnvelope) -> AutomationReply {
@@ -55,20 +68,12 @@ final class AutomationController {
 
     private func execute(_ request: AutomationRequest) -> AutomationReply {
         do {
-            let result = try perform(request)
-            let outcome: AutomationReply.Outcome
-            let message: String?
-            switch result {
-            case .completed: (outcome, message) = (.completed, nil)
-            case .pending(let notice): (outcome, message) = (.pending, text(notice))
-            case .rejected(let issue): (outcome, message) = (.rejected, text(issue))
-            case .confirmationRequired:
+            guard let result = describe(try perform(request)) else {
                 return AutomationReply(outcome: .rejected,
                     message: "Disabling the thermal cutoff lets Wakecup continue the session even if macOS reports critical heat. The timer, battery cutoff, and built-in macOS protection remain active. Confirm the risk before retrying.",
                     status: status(), code: "confirmation_required")
-            case .partiallyApplied(let issue): (outcome, message) = (.partiallyApplied, partialMessage(issue))
             }
-            return AutomationReply(outcome: outcome, message: message, status: status())
+            return AutomationReply(outcome: result.outcome, message: summary(result), status: status())
         } catch {
             return AutomationReply(outcome: .rejected, message: error.localizedDescription, status: status())
         }
@@ -80,6 +85,10 @@ final class AutomationController {
             return .completed
         case .start, .configure, .adjust:
             let end = try endTime(for: request)
+            if request.action == .configure, end == nil, request.closedLid == nil, request.allowBattery == nil,
+               request.threshold == nil, request.display == nil {
+                throw WakecupError(message: "Specify a setting to change.")
+            }
             return try model.applySettings(endTime: end, closedLid: request.closedLid, allowBattery: request.allowBattery,
                 threshold: request.threshold, displayMode: request.display, starting: request.action == .start)
         case .stop:
@@ -123,6 +132,9 @@ final class AutomationController {
             }
             return .date(end.addingTimeInterval(Double(seconds)))
         }
+        guard request.indefinite != false else {
+            throw WakecupError(message: "Use indefinite=true to remove the time limit.")
+        }
         let specified = [request.seconds != nil, request.until != nil, request.indefinite == true].filter { $0 }.count
         guard specified <= 1, specified == 1 || request.action != .start else {
             throw WakecupError(message: "Choose one of duration, end time, or indefinitely.")
@@ -135,13 +147,29 @@ final class AutomationController {
         return request.indefinite == true ? .preset(.indefinitely, date: nil) : nil
     }
 
-    private func partialMessage(_ issue: SessionMessage) -> String {
-        issue.text(using: { $0 }) + (model.phase == .active ? " Retry only the settings that did not change." : "")
+    private func describe(_ result: SessionOperationResult) -> AutomationStatus.SettingsOperation? {
+        switch result {
+        case .completed: .init(outcome: .completed, message: nil)
+        case .pending(let notice): .init(outcome: .pending, message: text(notice))
+        case .rejected(let issue): .init(outcome: .rejected, message: text(issue))
+        case .partiallyApplied(let issue):
+            .init(outcome: .partiallyApplied,
+                  message: issue.text(using: { $0 }) + (model.phase == .active ? " Retry only the settings that did not change." : ""))
+        case .confirmationRequired: nil
+        }
+    }
+
+    private func summary(_ result: AutomationStatus.SettingsOperation) -> String? {
+        guard result.outcome == .partiallyApplied, !model.phase.isBusy,
+              let sessionMessage = text(model.message), let issue = result.message else { return result.message }
+        return sessionMessage + "\n" + issue
     }
 
     private func status() -> AutomationStatus {
         let phase = model.recoveryInProgress ? "recovering" : model.isRestarting ? "restarting" : model.statusPhase.rawValue
         let helper = model.helperStatus
+        let settingsOperation = model.settingsResult.flatMap(describe)
+        let sessionMessage = text(model.message)
         return AutomationStatus(phase: phase,
             endTime: model.endDate, remainingSeconds: model.remaining, closedLid: model.closedLid,
             allowBattery: model.allowBattery, threshold: Int(model.threshold), batteryPercent: model.power?.percent,
@@ -151,12 +179,14 @@ final class AutomationController {
             helperWorking: helper.working, helperChecking: helper.checking, helperDetail: helper.detail,
             helperInstallationError: helper.installationError, needsRecovery: model.needsRecovery, mcpEnabled: mcpEnabled,
             settingsApplying: model.settingsApplying, displayTransitioning: model.isDisplayTransitioning,
-            settingsPartiallyApplied: model.partialSettingsIssue != nil,
+            settingsPartiallyApplied: settingsOperation?.outcome == .partiallyApplied,
             message: text(model.isReturningControl ? SessionModel.returningControlMessage : model.priorityStopMessage)
-                ?? model.partialSettingsIssue.map(partialMessage)
-                ?? text(model.settingsMessage ?? model.displayControlError ?? model.message ?? model.loginError?.message),
+                ?? settingsOperation.flatMap(summary)
+                ?? sessionMessage
+                ?? text(model.displayControlError ?? model.loginError?.message),
             thermalStopLevel: model.thermalStopLevel,
-            thermalStopConfirmationNeeded: model.requiresThermalStopConfirmation && model.thermalStopLevel != .disabled)
+            thermalStopConfirmationNeeded: model.requiresThermalStopConfirmation && model.thermalStopLevel != .disabled,
+            settingsOperation: settingsOperation, sessionMessage: sessionMessage)
     }
 
     private func text(_ message: SessionMessage?) -> String? { message?.text(using: { $0 }) }

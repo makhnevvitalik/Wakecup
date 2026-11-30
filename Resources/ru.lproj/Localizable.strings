@@ -48,8 +48,6 @@
 	<string>Проверить обновления</string>
 	<key>Check the result</key>
 	<string>Проверь, что запрет сна снят</string>
-	<key>Checking GitHub for updates…</key>
-	<string>Проверяем обновления на GitHub…</string>
 	<key>Checking…</key>
 	<string>Проверяем…</string>
 	<key>Copy</key>
@@ -64,10 +62,6 @@
 	<string>Не удалось изменить режим сна.</string>
 	<key>Could not commit session state.</key>
 	<string>Не удалось зафиксировать состояние режима.</string>
-	<key>Could not contact GitHub. Please try again.</key>
-	<string>Нет связи с GitHub. Попробуйте позже.</string>
-	<key>Could not determine the installed app version.</key>
-	<string>Не удалось определить версию приложения.</string>
 	<key>Could not establish session process identities.</key>
 	<string>Не удалось проверить процессы, управляющие сном.</string>
 	<key>Could not open the session directory.</key>
@@ -94,14 +88,6 @@
 	<string>Ошибка записи состояния режима.</string>
 	<key>Duration</key>
 	<string>Длительность</string>
-	<key>GitHub returned HTTP %d.</key>
-	<string>Ошибка GitHub: HTTP %d.</string>
-	<key>GitHub returned an invalid response.</key>
-	<string>GitHub вернул некорректный ответ.</string>
-	<key>GitHub returned invalid update information.</key>
-	<string>Не удалось прочитать данные релиза.</string>
-	<key>GitHub’s request limit was reached. Please try again later.</key>
-	<string>Лимит запросов GitHub. Попробуйте позже.</string>
 	<key>If your Mac still stays awake</key>
 	<string>Если запрет снят, а Mac всё ещё не засыпает</string>
 	<key>If your Mac stops sleeping</key>
@@ -156,8 +142,6 @@
 	<string>Возвращаем управление macOS…</string>
 	<key>Restore brightness</key>
 	<string>Вернуть яркость</string>
-	<key>Could not restore brightness.</key>
-	<string>Не удалось вернуть яркость.</string>
 	<key>Press %@ to restore brightness.</key>
 	<string>Чтобы вернуть яркость, нажмите %@.</string>
 	<key>Wakecup — restore brightness</key>
@@ -1070,5 +1054,37 @@ Wakecup не меняет таймеры сна, выключения экран
 	<string>Продолжить</string>
 	<key>Wakecup stopped before the thermal cutoff could change.</key>
 	<string>Wakecup остановился до смены порога нагрева.</string>
+	<key>Download and open DMG</key>
+	<string>Скачать и открыть DMG</string>
+	<key>Could not check for updates</key>
+	<string>Не удалось проверить обновления</string>
+	<key>Preparing…</key>
+	<string>Готовим…</string>
+	<key>Download DMG</key>
+	<string>Скачать DMG</string>
+	<key>Preparing update…</key>
+	<string>Готовим обновление…</string>
+	<key>Stop Wakecup and restore normal sleep and brightness before updating.</key>
+	<string>Завершите сеанс и дождитесь восстановления сна и подсветки, чтобы обновить Wakecup.</string>
+	<key>Wakecup can’t replace the app in this location. Install the update from the DMG.</key>
+	<string>Wakecup не может заменить приложение в этой папке. Установите обновление из DMG.</string>
+	<key>Could not verify the update. Try checking for updates again.</key>
+	<string>Не удалось проверить подпись обновления. Повторите проверку обновлений.</string>
+	<key>Could not prepare the update. Please try again.</key>
+	<string>Не удалось подготовить обновление. Попробуйте ещё раз.</string>
+	<key>Could not finish installing the update.</key>
+	<string>Не удалось установить обновление</string>
+	<key>Try downloading the DMG from the release page.</key>
+	<string>Попробуйте скачать DMG со страницы релиза.</string>
+	<key>Wakecup kept a copy of the previous version.</key>
+	<string>Wakecup сохранил копию предыдущей версии.</string>
+	<key>Show previous version</key>
+	<string>Показать предыдущую версию</string>
+	<key>The previous version of Wakecup was restored. To update, open the DMG and move Wakecup to Applications.</key>
+	<string>Предыдущая версия Wakecup восстановлена. Чтобы обновиться, откройте DMG и перенесите Wakecup в «Программы».</string>
+	<key>To update, open the DMG and move Wakecup to Applications.</key>
+	<string>Чтобы обновиться, откройте DMG и перенесите Wakecup в «Программы».</string>
+	<key>Could not download or open the DMG.</key>
+	<string>Не удалось скачать или открыть DMG.</string>
 </dict>
 </plist>

@@ -36,6 +36,9 @@ struct UpdateTests {
         }
         let releaseURL = URL(string: "https://github.com/makhnevvitalik/Wakecup/releases/tag/v1.0.0")!
         expect(evaluate(payload("v1.0.0")) == .updateAvailable(AvailableRelease(tag: "v1.0.0", url: releaseURL)), "new release")
+        let signed = Data(#"{"tag_name":"v1.0.0","html_url":"\#(releaseURL)","assets":[{"name":"Wakecup-update.json"}]}"#.utf8)
+        expect(evaluate(signed) == .updateAvailable(AvailableRelease(tag: "v1.0.0", url: releaseURL, canInstall: true)),
+               "in-app installation is only advertised for releases with a signed descriptor")
         expect(evaluate(payload("0.2.7")) == .upToDate, "same release")
         expect(evaluate(payload("0.1")) == .upToDate, "older release")
         expect(evaluate(status: 404) == .notPublished, "404 is not up-to-date")

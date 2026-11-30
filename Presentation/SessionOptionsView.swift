@@ -69,24 +69,16 @@ struct SessionOptionsView: View {
     }
 
     private var thermalStopControl: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                settingLabel("Stop when hot", help: "thermal.stop.help", helpLabel: "Help about the thermal threshold",
-                             identifier: "WakecupThermalStopInfo", helpUsesMarkdown: true)
-                SessionOptionPicker(selection: Binding(get: { model.selectedThermalStopLevel }, set: selectThermalStopLevel),
-                    options: [(ThermalStopLevel.critical, "Critical"), (.serious, "Serious"), (.disabled, "Do not stop")],
-                    label: "Stop when hot", identifier: "WakecupThermalStopLevel", enabled: model.canEditSettingsDraft)
-                    .frame(width: 142, height: MenuLayout.compactControlHeight)
-            }.frame(minHeight: AppStyle.Layout.rowHeight)
-            if let error = model.thermalChangeError {
-                HStack(alignment: .top, spacing: 8) {
-                    Text(error.text(using: localized)).font(Font(AppStyle.Font.supportingText)).foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    DismissMessageButton(action: model.dismissThermalChangeError)
-                }
-            }
-        }.padding(.horizontal, AppStyle.Layout.cardInset).padding(.vertical, 6)
+        HStack(spacing: 8) {
+            settingLabel("Stop when hot", help: "thermal.stop.help", helpLabel: "Help about the thermal threshold",
+                         identifier: "WakecupThermalStopInfo", helpUsesMarkdown: true)
+            SessionOptionPicker(selection: Binding(get: { model.selectedThermalStopLevel }, set: selectThermalStopLevel),
+                options: [(ThermalStopLevel.critical, "Critical"), (.serious, "Serious"), (.disabled, "Do not stop")],
+                label: "Stop when hot", identifier: "WakecupThermalStopLevel", enabled: model.canEditSettingsDraft)
+                .frame(width: 142, height: MenuLayout.compactControlHeight)
+        }
+        .frame(minHeight: AppStyle.Layout.rowHeight)
+        .padding(.horizontal, AppStyle.Layout.cardInset).padding(.vertical, 6)
     }
 
     private func settingLabel(_ title: String, help: String, helpLabel: String, identifier: String,
