@@ -1,16 +1,14 @@
 import Combine
 import Foundation
 
-enum UpdateInstallationRoute: Equatable { case replacement, diskImage }
-
-enum UpdateInstallationFailure: Equatable { case verification, preparation, diskImage }
-
-enum UpdateReplacementRestriction: Equatable { case location, launchPolicy }
+enum UpdateInstallationFailure: Equatable { case verification, diskImage }
 
 enum UpdateInstallationState: Equatable {
     case unavailable
+    case ready
     case working
-    case ready(route: UpdateInstallationRoute, restriction: UpdateReplacementRestriction?, failure: UpdateInstallationFailure?)
+    case opened
+    case failed(UpdateInstallationFailure)
 }
 
 @MainActor
@@ -22,40 +20,25 @@ protocol UpdateInstallationActions: AnyObject {
     func clearFailure()
 }
 
-struct UpdateHandoff {
-    let accept: @MainActor () throws -> Void
-    let cancel: @MainActor () -> Void
-}
-
-enum PreparedUpdate {
-    case replacement(UpdateHandoff)
-    case diskImage(UpdateDownload.DiskImage)
-}
-
 @MainActor
 final class UpdateInstallation: UpdateInstallationActions {
-    private struct Offer {
+    private struct Result {
         let tag: String
-        var route: UpdateInstallationRoute = .replacement
-        var restriction: UpdateReplacementRestriction?
-        var failure: UpdateInstallationFailure?
+        let state: UpdateInstallationState
     }
 
     private let model: SessionModel
-    private let prepare: (AvailableRelease, UpdateInstallationRoute) async throws -> PreparedUpdate
+    private let prepare: (AvailableRelease) async throws -> UpdateDownload.DiskImage
     private let openDiskImage: (URL) -> Bool
-    private let restart: () -> Void
-    @Published private var offer: Offer?
+    @Published private var result: Result?
     @Published private var preparation: Task<Void, Never>?
-    private var restarting = false
 
     init(model: SessionModel,
-         prepare: @escaping (AvailableRelease, UpdateInstallationRoute) async throws -> PreparedUpdate,
-         openDiskImage: @escaping (URL) -> Bool, restart: @escaping () -> Void) {
+         prepare: @escaping (AvailableRelease) async throws -> UpdateDownload.DiskImage,
+         openDiskImage: @escaping (URL) -> Bool) {
         self.model = model
         self.prepare = prepare
         self.openDiskImage = openDiskImage
-        self.restart = restart
     }
 
     var canStart: Bool { model.canInstallUpdate }
@@ -64,78 +47,50 @@ final class UpdateInstallation: UpdateInstallationActions {
             .receive(on: DispatchQueue.main)
             .map { [weak self] _ in self?.canStart == true }
             .removeDuplicates()
-        return Publishers.Merge3($offer.map { _ in () }, $preparation.map { _ in () }, eligibility.map { _ in () })
+        return Publishers.Merge3($result.map { _ in () }, $preparation.map { _ in () }, eligibility.map { _ in () })
             .receive(on: DispatchQueue.main).eraseToAnyPublisher()
     }
 
     func state(for release: AvailableRelease?) -> UpdateInstallationState {
         guard let release, release.canInstall else { return .unavailable }
-        if preparation != nil || restarting { return .working }
-        let offer = offer(for: release)
-        return .ready(route: offer.route, restriction: offer.restriction, failure: offer.failure)
-    }
-
-    private func offer(for release: AvailableRelease) -> Offer {
-        if let offer, offer.tag == release.tag { return offer }
-        return Offer(tag: release.tag)
+        if preparation != nil { return .working }
+        guard let result, result.tag == release.tag else { return .ready }
+        return result.state
     }
 
     func clearFailure() {
-        if offer?.failure != nil { offer?.failure = nil }
+        if case .failed = result?.state { result = nil }
     }
 
     func install(_ release: AvailableRelease) {
         guard release.canInstall, preparation == nil, model.beginUpdateInstallation() else { return }
-        var activeOffer = offer(for: release)
-        activeOffer.failure = nil
+        result = nil
         preparation = Task {
             defer {
                 preparation = nil
-                if !restarting { model.endUpdateInstallation() }
+                model.endUpdateInstallation()
             }
             do {
                 try Task.checkCancellation()
-                switch try await prepare(release, activeOffer.route) {
-                case let .replacement(handoff):
-                    do {
-                        try Task.checkCancellation()
-                        try handoff.accept()
-                    } catch {
-                        handoff.cancel()
-                        throw error
-                    }
-                    restarting = true
-                    restart()
-                case let .diskImage(image):
-                    try image.open(using: openDiskImage)
-                    activeOffer.restriction = nil
-                    offer = activeOffer
-                }
+                let image = try await prepare(release)
+                try image.open(using: openDiskImage)
+                result = Result(tag: release.tag, state: .opened)
             } catch {
                 guard !Task.isCancelled else { return }
+                let failure: UpdateInstallationFailure
                 switch error {
-                case UpdatePackage.Failure.location, UpdatePackage.Failure.replacement:
-                    if activeOffer.route == .replacement {
-                        activeOffer.route = .diskImage
-                        activeOffer.restriction = .location
-                    } else {
-                        activeOffer.failure = .diskImage
-                    }
-                case UpdatePackage.Failure.launchPolicy:
-                    activeOffer.route = .diskImage
-                    activeOffer.restriction = .launchPolicy
                 case UpdatePackage.Failure.invalidManifest, UpdatePackage.Failure.invalidPackage, UpdatePackage.Failure.invalidApplication:
-                    activeOffer.failure = .verification
+                    failure = .verification
                 default:
-                    activeOffer.failure = activeOffer.route == .diskImage ? .diskImage : .preparation
+                    failure = .diskImage
                 }
-                offer = activeOffer
+                result = Result(tag: release.tag, state: .failed(failure))
             }
         }
     }
 
     func cancelPreparationForQuit(then completion: @escaping () -> Void) -> Bool {
-        guard !restarting, let preparation else { return false }
+        guard let preparation else { return false }
         preparation.cancel()
         Task {
             await preparation.value

@@ -95,12 +95,10 @@ swiftc "$project_root/Core/AppVersion.swift" "$project_root/Application/UpdateCh
   -module-cache-path "$project_root/.build/module-cache"
 "$project_root/.build/update-tests"
 swiftc "$project_root/Core/AppVersion.swift" "$project_root/System/UpdatePackage.swift" \
-  "$project_root/System/UpdateTransaction.swift" "$project_root/Tests/UpdatePackageTests.swift" \
+  "$project_root/Tests/UpdatePackageTests.swift" \
   -o "$project_root/.build/update-package-tests" -module-cache-path "$project_root/.build/module-cache"
 "$project_root/.build/update-package-tests"
 swiftc "$project_root"/Core/*.swift "$project_root"/System/*.swift "$project_root"/Application/*.swift "$project_root/.build/HelperBuildIdentity.swift" \
-  "$project_root/App/UpdateInstallerProcess.swift" \
-  "$project_root/Presentation/ModelessAlert.swift" "$project_root/Presentation/UpdateFailurePrompt.swift" \
   "$project_root/Tests/HelperTestModel.swift" "$project_root/Tests/UpdateInstallationTests.swift" -o "$project_root/.build/update-installation-tests" \
   -module-cache-path "$project_root/.build/module-cache" -framework AppKit -framework IOKit -framework ServiceManagement
 "$project_root/.build/update-installation-tests"

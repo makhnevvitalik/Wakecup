@@ -1058,35 +1058,17 @@ During installation, macOS asks for administrator permission. Your password is n
 	<string>Download and open DMG</string>
 	<key>Could not check for updates</key>
 	<string>Could not check for updates</string>
-	<key>Preparing…</key>
-	<string>Preparing…</string>
 	<key>Download DMG</key>
 	<string>Download DMG</string>
-	<key>Preparing update…</key>
-	<string>Preparing update…</string>
 	<key>Stop Wakecup and restore normal sleep and brightness before updating.</key>
 	<string>Stop Wakecup and restore normal sleep and brightness before updating.</string>
-	<key>Wakecup can’t replace the app in this location. Install the update from the DMG.</key>
-	<string>Wakecup can’t replace the app in this location. Install the update from the DMG.</string>
-	<key>macOS blocked this update. Use the DMG to install it manually.</key>
-	<string>macOS blocked this update. Use the DMG to install it manually.</string>
 	<key>Could not verify the update. Try checking for updates again.</key>
 	<string>Could not verify the update. Try checking for updates again.</string>
-	<key>Could not prepare the update. Please try again.</key>
-	<string>Could not prepare the update. Please try again.</string>
-	<key>Could not finish installing the update.</key>
-	<string>Could not finish installing the update.</string>
-	<key>Try downloading the DMG from the release page.</key>
-	<string>Try downloading the DMG from the release page.</string>
-	<key>Wakecup kept a copy of the previous version.</key>
-	<string>Wakecup kept a copy of the previous version.</string>
-	<key>Show previous version</key>
-	<string>Show previous version</string>
-	<key>The previous version of Wakecup was restored. To update, open the DMG and move Wakecup to Applications.</key>
-	<string>The previous version of Wakecup was restored. To update, open the DMG and move Wakecup to Applications.</string>
-	<key>To update, open the DMG and move Wakecup to Applications.</key>
-	<string>To update, open the DMG and move Wakecup to Applications.</string>
 	<key>Could not download or open the DMG.</key>
 	<string>Could not download or open the DMG.</string>
+	<key>Downloading…</key>
+	<string>Downloading…</string>
+	<key>Quit Wakecup, move the new version to Applications, then open it. See Installation in the DMG for help with macOS warnings.</key>
+	<string>Quit Wakecup, move the new version to Applications, then open it. See Installation in the DMG for help with macOS warnings.</string>
 </dict>
 </plist>

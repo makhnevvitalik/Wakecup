@@ -42,14 +42,13 @@ struct UpdatePackage: Decodable {
         }
     }
 
-    enum Failure: Error { case invalidManifest, invalidPackage, invalidApplication, location, replacement, launchPolicy, launch }
+    enum Failure: Error { case invalidManifest, invalidPackage, invalidApplication, launch }
 
     let format: Int
     let version: String
     let build: Int
     let zip: Asset
     let dmg: Asset
-    var identity: Identity { Identity(version: version, build: build) }
     var releaseTag: String { "v" + version }
 
     static func isReleaseVersion(_ value: String) -> Bool {

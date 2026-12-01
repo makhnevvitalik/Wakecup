@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 
 enum UpdateDownload {
@@ -35,11 +36,27 @@ enum UpdateDownload {
         let image = folder.appendingPathComponent(package.name(extension: "dmg"))
         do {
             try FileManager.default.moveItem(at: file, to: image)
-            try UpdateTransaction.quarantine(image, source: source)
+            try quarantine(image, source: source)
             return DiskImage(url: image, directory: folder)
         } catch {
             try? FileManager.default.removeItem(at: folder)
             throw error
+        }
+    }
+
+    private static func quarantine(_ file: URL, source: URL) throws {
+        var file = file
+        guard try file.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties == nil else { return }
+        var values = URLResourceValues()
+        values.quarantineProperties = [
+            kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherDownload,
+            kLSQuarantineAgentNameKey as String: "Wakecup",
+            kLSQuarantineTimeStampKey as String: Date(),
+            kLSQuarantineDataURLKey as String: source
+        ]
+        try file.setResourceValues(values)
+        guard try file.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties != nil else {
+            throw UpdatePackage.Failure.invalidPackage
         }
     }
 

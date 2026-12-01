@@ -148,8 +148,21 @@ import SwiftUI
         try expect(display.itemArray.map(\.state) == [.on, .off, .off],
                    "A rejected choice must leave exactly one checkmark")
         model.stop()
-        let updates = UpdateChecker()
-        let about = AboutWindowController(updates: updates)
+        let releaseURL = URL(string: "https://github.com/makhnevvitalik/Wakecup/releases/tag/v2.0.0")!
+        let updates = UpdateChecker(currentVersion: { "1.0.0" }) { request, complete in
+            UpdateFixtureTask {
+                let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)
+                let payload = #"{"tag_name":"v2.0.0","html_url":"\#(releaseURL.absoluteString)","assets":[{"name":"Wakecup-update.json"}]}"#
+                complete(Data(payload.utf8), response, nil)
+            }
+        }
+        var installationRequests = 0
+        let installer = UpdateInstallation(model: model, prepare: { _ in
+            installationRequests += 1
+            throw UpdatePackage.Failure.launch
+        }, openDiskImage: { _ in false })
+        var openedURLs = [URL]()
+        let about = AboutWindowController(updates: updates, installer: installer, openURL: { openedURLs.append($0) })
         let helperPresentation = HelperPresentation(activate: {}, settingsOwner: { nil })
         weak var panelSource: MenuPanelController?
         var helperInteraction = helperPresentation.interaction
@@ -221,6 +234,57 @@ import SwiftUI
         aboutWindow.performClose(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         try expect(!aboutWindow.isVisible && panelController.isVisible, "Closing About must restore the menu bar panel")
+
+        updates.check()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        try expect(updates.availableRelease?.canInstall == true, "The fixture must offer an installable update")
+        guard let updateButton = descendants(content).compactMap({ $0 as? NSButton }).first(where: {
+            $0.identifier?.rawValue == "WakecupShowUpdate"
+        }), panelWindow.makeFirstResponder(updateButton) else {
+            throw WakecupError(message: "The header's update action must expose a native, focusable button")
+        }
+        updateButton.performClick(nil)
+        try expect(aboutWindow.isVisible && !panelController.isVisible && openedURLs.isEmpty,
+                   "Activating the header button must open About without launching a browser")
+        let install = aboutWindow.contentView.map(descendants)?.compactMap { $0 as? NSButton }
+            .first { $0.identifier?.rawValue == "WakecupInstallUpdate" }
+        try expect(install?.title == localized("Download DMG") && install?.isEnabled == true
+                   && install?.isHidden == false && installationRequests == 0,
+                   "Opening About must show the update and wait for the user's Install click")
+        aboutWindow.performClose(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        try expect(!aboutWindow.isVisible && panelController.isVisible && panelWindow.firstResponder === updateButton,
+                   "Closing About must restore the panel and keyboard focus on the update button")
+
+        for offset in [-9.5, 9.5] {
+            let bounds = updateButton.bounds
+            let point = updateButton.convert(NSPoint(x: bounds.midX, y: bounds.midY + offset), to: nil)
+            guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+                      timestamp: 0, windowNumber: panelWindow.windowNumber, context: nil, eventNumber: 0,
+                      clickCount: 1, pressure: 1),
+                  let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [],
+                      timestamp: 0, windowNumber: panelWindow.windowNumber, context: nil, eventNumber: 0,
+                      clickCount: 1, pressure: 0) else {
+                throw WakecupError(message: "Could not create the update button mouse events")
+            }
+            NSApp.postEvent(up, atStart: true)
+            panelWindow.sendEvent(down)
+            try expect(aboutWindow.isVisible && !panelController.isVisible && openedURLs.isEmpty,
+                       "Clicks at both edges of the 20 pt update button must open About")
+            if offset > 0 {
+                guard let releaseButton = aboutWindow.contentView.map(descendants)?.compactMap({ $0 as? NSButton })
+                    .first(where: { $0.identifier?.rawValue == "WakecupAvailableRelease" }) else {
+                    throw WakecupError(message: "Missing the release link in About")
+                }
+                releaseButton.performClick(nil)
+                try expect(openedURLs == [releaseURL] && installationRequests == 0,
+                           "Only the About release link opens the URL, through the test interceptor")
+            }
+            aboutWindow.performClose(nil)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            try expect(!aboutWindow.isVisible && panelController.isVisible && panelWindow.firstResponder === panelWindow,
+                       "Closing About after a mouse click must return the panel without control focus")
+        }
 
         for (sourceMenu, item, title) in [
             (menu, "About Wakecup…", "About Wakecup"),
@@ -429,4 +493,12 @@ import SwiftUI
     private static func expect(_ value: Bool, _ message: String) throws {
         guard value else { throw WakecupError(message: message) }
     }
+}
+
+private final class UpdateFixtureTask: UpdateRequestTask {
+    private let complete: () -> Void
+
+    init(complete: @escaping () -> Void) { self.complete = complete }
+    func resume() { complete() }
+    func cancel() {}
 }

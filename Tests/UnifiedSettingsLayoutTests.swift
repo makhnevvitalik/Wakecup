@@ -162,7 +162,7 @@ import SwiftUI
         try expect(zip(originalEditors, fields()).allSatisfy { $0 === $1 }, "Starting must retain the same duration controls")
 
         let originalEnd = model.endDate
-        let statusView = SessionStatusView(model: model, releaseURL: nil)
+        let statusView = SessionStatusView(model: model, updateAvailable: false, showAbout: {})
         let appliedTitle = statusView.title(using: clock)
         try expect(appliedTitle.contains("10 Nov 2026") && appliedTitle.contains("17:20"),
                    "The active header must show the complete date, even for today")

@@ -8,9 +8,7 @@ import Security
         ] as CFDictionary, nil)!
         let verifier = SecKeyCopyPublicKey(privateKey)!
         let package = Data("test update".utf8)
-        let temporaryPath = UpdateTransaction.canonicalPath(FileManager.default.temporaryDirectory)!
-        let root = URL(fileURLWithPath: temporaryPath, isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("update.zip")
@@ -33,7 +31,7 @@ import Security
             try UpdatePackage.verified(data, key: verifier, releaseTag: tag, installed: identity)
         }
         let validated = try verify(envelope(manifest()))
-        guard validated.identity.build == 17 else { fatalError("Accepted a different build") }
+        guard validated.build == 17 else { fatalError("Accepted a different build") }
         try validated.zip.verify(file)
         try validated.dmg.verify(file)
         try reject { _ = try verify(envelope(manifest(), delivered: manifest(build: 99))) }
@@ -44,32 +42,10 @@ import Security
         try Data("bad update!".utf8).write(to: file)
         try reject { try validated.zip.verify(file) }
         try reject { try validated.dmg.verify(file) }
-        let current = root.appendingPathComponent("Wakecup.app", isDirectory: true)
-        try FileManager.default.createDirectory(at: current, withIntermediateDirectories: false)
-        let transaction = try UpdateTransaction.prepare(for: current)
-        try FileManager.default.createDirectory(at: transaction.candidate, withIntermediateDirectories: false)
-        try UpdateTransaction.quarantine(transaction.candidate, source: URL(string: "https://github.com")!)
-        let original = UpdateTransaction.directoryEntry(current)
-        let replacement = UpdateTransaction.directoryEntry(transaction.candidate)
-        try transaction.validateLocation()
-        let alias = root.appendingPathComponent("alias")
-        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: current)
-        guard UpdateTransaction.canonicalPath(alias) == current.path else { fatalError("App paths must compare by real path") }
-        try transaction.exchange()
-        guard UpdateTransaction.directoryEntry(current) == replacement,
-              UpdateTransaction.directoryEntry(transaction.candidate) == original,
-              try current.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties != nil else {
-            fatalError("The exchange did not retain the old app and the quarantine marker")
-        }
-        try transaction.exchange()
-        guard UpdateTransaction.directoryEntry(current) == original else { fatalError("The rollback lost the original app") }
-        try FileManager.default.removeItem(at: transaction.candidate)
-        try FileManager.default.createSymbolicLink(at: transaction.candidate, withDestinationURL: current)
-        try reject { try transaction.validateLocation() }
         if let signedApp = CommandLine.arguments.dropFirst().first {
             _ = try UpdatePackage.signingKey(at: URL(fileURLWithPath: signedApp))
         }
-        print("PASS: signed manifest, package integrity, atomic exchange, quarantine and rollback")
+        print("PASS: signed manifest and package integrity")
     }
 
     private static func reject(_ action: () throws -> Void) throws {

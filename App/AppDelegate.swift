@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let mcpSetup = MCPSetupWindowController()
     private let updates = UpdateChecker()
     private lazy var installation = UpdateInstallation(model: model, prepare: UpdatePreparation.prepare,
-        openDiskImage: { NSWorkspace.shared.open($0) }, restart: { NSApp.terminate(nil) })
+        openDiskImage: { NSWorkspace.shared.open($0) })
     private lazy var about = AboutWindowController(updates: updates, installer: installation)
     var status: NSStatusItem!
     private let statusBadge = StatusBadge()

@@ -34,6 +34,7 @@ done
 mkdir -p "$stage/dmg"
 /usr/bin/ditto "$stage/Wakecup.app" "$stage/dmg/Wakecup.app"
 /bin/ln -s /Applications "$stage/dmg/Applications"
+/bin/cp "$project_root/Design/Distribution/Installation.html" "$stage/dmg/Installation — Установка.html"
 /usr/bin/hdiutil create -quiet -volname "Wakecup $version" -srcfolder "$stage/dmg" \
   -ov -format UDZO "$stage/$stem.dmg"
 /usr/bin/hdiutil verify -quiet "$stage/$stem.dmg"

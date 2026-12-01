@@ -115,7 +115,7 @@ enum AppStyle {
         static let headerHorizontalInset: CGFloat = 4
         static let headerVersionSpacing: CGFloat = 6
         static let headerStatusSpacing: CGFloat = 1
-        static let headerStatusHeight: CGFloat = 16
+        static let headerStatusHeight: CGFloat = 20
         static let settingsButtonSize = NSSize(width: 34, height: 30)
         static let windowInset: CGFloat = 24
         static let windowTopInset: CGFloat = 20
@@ -170,6 +170,12 @@ enum AppStyle {
             return NSColor(calibratedRed: 0.10, green: 0.43, blue: 0.23, alpha: 1)
         }
         static let cardBackground = NSColor.controlBackgroundColor
+        static let statusLink = NSColor(name: "StatusLink") { appearance in
+            if appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua {
+                return NSColor(srgbRed: 0.67, green: 0.89, blue: 1, alpha: 1)
+            }
+            return NSColor(srgbRed: 0, green: 0.24, blue: 0.55, alpha: 1)
+        }
         static let stateDetailText = NSColor(name: "StateDetailText") { appearance in
             let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             let contrast = appearance.bestMatch(from: [
@@ -262,6 +268,16 @@ extension AppStyle {
             if let window, window.firstResponder === self {
                 window.makeFirstResponder(nil)
             }
+        }
+    }
+
+    final class StatusLinkButton: NSButton {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            // Mouse navigation should return to an unfocused panel.
+            window?.makeFirstResponder(nil)
+            super.mouseDown(with: event)
         }
     }
 

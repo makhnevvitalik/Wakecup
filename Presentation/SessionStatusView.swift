@@ -1,9 +1,10 @@
 import SwiftUI
 
-// The current session takes priority over the update link.
+// The current session takes priority over the update action.
 struct SessionStatusView: View {
     @ObservedObject var model: SessionModel
-    let releaseURL: URL?
+    let updateAvailable: Bool
+    let showAbout: () -> Void
     @Environment(\.locale) private var locale
     @ObservedObject private var localization = AppLocalization.shared
 
@@ -21,9 +22,13 @@ struct SessionStatusView: View {
                     .monospacedDigit()
                     .foregroundStyle(Color(AppStyle.Color.success))
                     .accessibilityIdentifier("WakecupSessionStatus")
-            } else if !model.busy, !model.needsRecovery, !model.needsBrightnessRecovery, let releaseURL {
-                Link(localization.text("Update available"), destination: releaseURL)
-                    .foregroundStyle(Color(nsColor: .linkColor))
+            } else if !model.busy, !model.needsRecovery, !model.needsBrightnessRecovery, updateAvailable {
+                let title = localization.text("Update available")
+                CompactCommandButton(title: title, accessibilityTitle: title,
+                    help: localization.text("About Wakecup"), identifier: "WakecupShowUpdate",
+                    style: .statusLink, action: showAbout)
+                    // Match the title's leading edge after AppKit's text inset.
+                    .padding(.leading, -2)
             } else {
                 Color.clear.frame(width: 0, height: AppStyle.Layout.headerStatusHeight)
                     .accessibilityHidden(true)

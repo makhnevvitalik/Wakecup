@@ -55,19 +55,32 @@ struct MenuSectionHeading: NSViewRepresentable {
 }
 
 struct CompactCommandButton: NSViewRepresentable {
+    enum Style { case compact, statusLink }
+
     let title: String
     let accessibilityTitle: String
     var value: String? = nil
     var help: String? = nil
     var identifier: String? = nil
     var isEnabled: Bool = true
+    var style: Style = .compact
     let action: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(title: title, target: context.coordinator, action: #selector(Coordinator.press))
-        AppStyle.configureCompactButton(button)
+        let action = #selector(Coordinator.press)
+        let button: NSButton
+        switch style {
+        case .compact:
+            button = NSButton(title: title, target: context.coordinator, action: action)
+            AppStyle.configureCompactButton(button)
+        case .statusLink:
+            button = AppStyle.StatusLinkButton(title: title, target: context.coordinator, action: action)
+            button.isBordered = false
+            button.font = AppStyle.Font.statusText
+            button.contentTintColor = AppStyle.Color.statusLink
+        }
         button.identifier = identifier.map { NSUserInterfaceItemIdentifier($0) }
         return button
     }
@@ -82,7 +95,9 @@ struct CompactCommandButton: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
-        nsView.fittingSize
+        let size = nsView.fittingSize
+        guard style == .statusLink else { return size }
+        return CGSize(width: size.width, height: max(size.height, AppStyle.Layout.headerStatusHeight))
     }
 
     final class Coordinator: NSObject {

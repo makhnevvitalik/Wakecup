@@ -37,7 +37,7 @@ struct WakecupHeaderView: View {
                         version
                     }.fixedSize(horizontal: false, vertical: true)
                 }
-                SessionStatusView(model: model, releaseURL: updates.availableRelease?.url)
+                SessionStatusView(model: model, updateAvailable: updates.availableRelease != nil, showAbout: showAbout)
             }.frame(maxWidth: .infinity, alignment: .leading)
             SettingsMenu(model: model, showAbout: showAbout, showMCPSetup: showMCPSetup, helperInteraction: helperInteraction,
                          isMCPEnabled: isMCPEnabled, setMCPEnabled: setMCPEnabled)

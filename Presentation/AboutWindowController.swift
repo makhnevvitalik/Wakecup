@@ -81,7 +81,7 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
         let installation = installer?.state(for: release) ?? .unavailable
         let manualFeedback = self.manualFeedback
         let installationFeedback = renderInstallation(installation, checking: checking,
-                                                      hasManualFeedback: manualFeedback != nil, button: content.installButton)
+                                                      button: content.installButton)
         let feedback = installation == .working ? nil : installationFeedback ?? manualFeedback
         content.statusLabel.stringValue = feedback?.text ?? ""
         content.statusLabel.toolTip = feedback?.text
@@ -105,44 +105,39 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
         let color: NSColor
     }
 
-    private func renderInstallation(_ state: UpdateInstallationState, checking: Bool,
-                                    hasManualFeedback: Bool, button: NSButton) -> Feedback? {
+    private func renderInstallation(_ state: UpdateInstallationState, checking: Bool, button: NSButton) -> Feedback? {
         button.isHidden = state == .unavailable
         button.toolTip = nil
         switch state {
         case .unavailable:
             button.title = ""
             button.isEnabled = false
+            return nil
         case .working:
-            button.title = localized("Preparing…")
+            button.title = localized("Downloading…")
             button.isEnabled = false
-        case let .ready(route, restriction, failure):
-            button.title = localized(route == .diskImage ? "Download DMG" : "Install")
-            button.toolTip = route == .diskImage ? localized("Download and open DMG") : nil
+            return nil
+        case .ready, .opened, .failed:
+            button.title = localized("Download DMG")
+            button.toolTip = localized("Download and open DMG")
             button.isEnabled = installer?.canStart == true
-            if !button.isEnabled {
-                return Feedback(text: localized("Stop Wakecup and restore normal sleep and brightness before updating."),
-                                color: .secondaryLabelColor)
-            }
-            if !checking, let failure {
-                let message: String
-                switch failure {
-                case .verification: message = "Could not verify the update. Try checking for updates again."
-                case .preparation: message = "Could not prepare the update. Please try again."
-                case .diskImage: message = "Could not download or open the DMG."
-                }
-                return Feedback(text: localized(message), color: .systemRed)
-            }
-            if let restriction, !checking && !hasManualFeedback {
-                let message: String
-                switch restriction {
-                case .location: message = "Wakecup can’t replace the app in this location. Install the update from the DMG."
-                case .launchPolicy: message = "macOS blocked this update. Use the DMG to install it manually."
-                }
-                return Feedback(text: localized(message), color: .secondaryLabelColor)
-            }
         }
-        return nil
+        if !button.isEnabled {
+            return Feedback(text: localized("Stop Wakecup and restore normal sleep and brightness before updating."),
+                            color: AppStyle.Color.stateDetailText)
+        }
+        guard !checking else { return nil }
+        switch state {
+        case .opened:
+            return Feedback(text: localized("Quit Wakecup, move the new version to Applications, then open it. See Installation in the DMG for help with macOS warnings."),
+                            color: AppStyle.Color.stateDetailText)
+        case .failed(.verification):
+            return Feedback(text: localized("Could not verify the update. Try checking for updates again."), color: .systemRed)
+        case .failed(.diskImage):
+            return Feedback(text: localized("Could not download or open the DMG."), color: .systemRed)
+        default:
+            return nil
+        }
     }
 
     @objc private func installUpdate() {
@@ -215,7 +210,7 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
 
     @objc private func updateButtonPressed() {
         guard manualRequest == nil else { return }
-        if case .ready(_, _, .verification) = installer?.state(for: updates.availableRelease) {
+        if case .failed(.verification) = installer?.state(for: updates.availableRelease) {
             installer?.clearFailure()
         }
         let request = UUID()

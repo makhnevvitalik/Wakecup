@@ -6,8 +6,6 @@ let arguments = CommandLine.arguments
 if arguments.dropFirst().first == "--cli" {
     let command = Array(arguments.dropFirst(2))
     exit(command == ["mcp"] ? AutomationMCP.run() : AutomationCLI.run(command))
-} else if arguments.dropFirst().first == "--finish-update" {
-    MainActor.assumeIsolated { UpdateInstallerProcess.run(arguments: arguments) }
 } else if arguments.contains("--restore-backlight") {
     exit(BacklightRestoreCommand.main(arguments: arguments))
 } else if arguments.contains("--recovery-guide") {
