@@ -10,7 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let sleepHelp = SleepHelpWindowController()
     private let mcpSetup = MCPSetupWindowController()
     private let updates = UpdateChecker()
-    private lazy var installation = UpdateInstallation(model: model, prepare: UpdatePreparation.prepare,
+    private lazy var installation = UpdateInstallation(model: model,
+        prepare: { try await UpdateDownload.prepare(releaseTag: $0.tag, installedBundle: .main) },
         openDiskImage: { NSWorkspace.shared.open($0) })
     private lazy var about = AboutWindowController(updates: updates, installer: installation)
     var status: NSStatusItem!

@@ -1,16 +1,16 @@
 import AppKit
 
-// An explicit layout keeps permission choices in one row, independent of
+// An explicit layout keeps compact actions in one row, independent of
 // NSAlert's automatic decision to stack buttons vertically.
-final class HelperSettingsDialog: NSObject, NSWindowDelegate {
+final class CompactAlertDialog: NSObject, NSWindowDelegate {
     let window: NSPanel
     let buttons: [NSButton]
-    let modeLabel: NSTextField
-    private let completion: (NSApplication.ModalResponse) -> Void
+    let accessoryView: NSView?
+    private var completion: ((NSApplication.ModalResponse) -> Void)?
 
-    init(alert: NSAlert, informational: Bool = false, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+    init(alert: NSAlert, firstButtonIsDefault: Bool = true, completion: @escaping (NSApplication.ModalResponse) -> Void) {
         self.completion = completion
-        let width = AppStyle.HelperDialogLayout.width
+        let width = AppStyle.CompactDialogLayout.width
         let inset = AppStyle.Layout.windowInset
         let textWidth = width - 2 * inset
         window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 300),
@@ -19,33 +19,39 @@ final class HelperSettingsDialog: NSObject, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.moveToActiveSpace]
-        if informational { window.hidesOnDeactivate = false }
+        window.hidesOnDeactivate = false
 
         let icon = NSImageView(image: alert.icon)
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: AppStyle.HelperDialogLayout.iconSize),
-            icon.heightAnchor.constraint(equalToConstant: AppStyle.HelperDialogLayout.iconSize)
+            icon.widthAnchor.constraint(equalToConstant: AppStyle.CompactDialogLayout.iconSize),
+            icon.heightAnchor.constraint(equalToConstant: AppStyle.CompactDialogLayout.iconSize)
         ])
         let title = NSTextField(labelWithString: alert.messageText)
         title.font = AppStyle.Font.windowTitle
-        let header = NSStackView(views: [icon, title])
+        let titleStack = NSStackView(views: [title])
+        titleStack.edgeInsets = NSEdgeInsets(top: AppStyle.CompactDialogLayout.titleTopInset, left: 0, bottom: 0, right: 0)
+        let header = NSStackView(views: [icon, titleStack])
         header.orientation = .horizontal
-        header.alignment = .centerY
-        header.spacing = AppStyle.HelperDialogLayout.spacing
+        header.alignment = .top
+        header.spacing = AppStyle.CompactDialogLayout.spacing
 
         let explanation = Self.label(alert.informativeText, font: AppStyle.Font.body, width: textWidth)
-        modeLabel = Self.label((alert.accessoryView as? NSTextField)?.stringValue ?? "",
-            font: AppStyle.Font.supportingText, width: textWidth)
-        modeLabel.textColor = .secondaryLabelColor
-        modeLabel.identifier = NSUserInterfaceItemIdentifier("WakecupHelperPermissionMode")
+        if let sourceLabel = alert.accessoryView as? NSTextField {
+            let label = Self.label(sourceLabel.stringValue, font: AppStyle.Font.supportingText, width: textWidth)
+            label.textColor = .secondaryLabelColor
+            label.identifier = sourceLabel.identifier
+            accessoryView = label
+        } else {
+            accessoryView = alert.accessoryView
+        }
 
         buttons = alert.buttons.enumerated().map { index, original in
             let button = NSButton(title: original.title, target: nil, action: nil)
             AppStyle.configureCompactButton(button)
             button.isEnabled = original.isEnabled
-            button.keyEquivalent = index == 0 && !informational ? "\r" : original.keyEquivalent
+            button.keyEquivalent = index == 0 && firstButtonIsDefault ? "\r" : original.keyEquivalent
             button.tag = index
             button.setContentCompressionResistancePriority(.required, for: .horizontal)
             return button
@@ -55,16 +61,17 @@ final class HelperSettingsDialog: NSObject, NSWindowDelegate {
         let actions = NSStackView(views: [spacer] + buttons.reversed().map { $0 as NSView })
         actions.orientation = .horizontal
         actions.alignment = .centerY
-        actions.spacing = AppStyle.HelperDialogLayout.buttonSpacing
+        actions.spacing = AppStyle.CompactDialogLayout.buttonSpacing
 
         // Diagnostics can be much longer than the normal explanation. Keep
         // the action row visible instead of allowing the panel offscreen.
         let screenHeight = NSScreen.main?.visibleFrame.height ?? 800
         let chromeHeight = window.frame.height - window.contentLayoutRect.height
-        let reservedHeight = header.fittingSize.height + modeLabel.fittingSize.height
-            + actions.fittingSize.height + 3 * AppStyle.HelperDialogLayout.spacing
+        let accessoryHeight = accessoryView.map { $0.fittingSize.height + AppStyle.CompactDialogLayout.spacing } ?? 0
+        let reservedHeight = header.fittingSize.height + accessoryHeight
+            + actions.fittingSize.height + 2 * AppStyle.CompactDialogLayout.spacing
             + AppStyle.Layout.windowTopInset + 3 * inset + chromeHeight
-        let maximumTextHeight = max(40, min(AppStyle.HelperDialogLayout.maximumTextHeight, screenHeight - reservedHeight))
+        let maximumTextHeight = max(40, min(AppStyle.CompactDialogLayout.maximumTextHeight, screenHeight - reservedHeight))
         var body: NSView = explanation
         if explanation.fittingSize.height > maximumTextHeight {
             let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: textWidth, height: maximumTextHeight))
@@ -81,10 +88,13 @@ final class HelperSettingsDialog: NSObject, NSWindowDelegate {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: top))
             body = scroll
         }
-        let stack = NSStackView(views: informational ? [header, body, actions] : [header, body, modeLabel, actions])
+        var rows: [NSView] = [header, body]
+        if let accessoryView { rows.append(accessoryView) }
+        rows.append(actions)
+        let stack = NSStackView(views: rows)
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = AppStyle.HelperDialogLayout.spacing
+        stack.spacing = AppStyle.CompactDialogLayout.spacing
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
         content.addSubview(stack)
@@ -105,12 +115,12 @@ final class HelperSettingsDialog: NSObject, NSWindowDelegate {
     }
 
     static func present(_ alert: NSAlert, on owner: NSWindow, completion: @escaping (NSApplication.ModalResponse) -> Void) {
-        let dialog = HelperSettingsDialog(alert: alert, completion: completion)
-        owner.beginSheet(dialog.window) { [dialog] response in
-            dialog.window.orderOut(nil)
-            dialog.completion(response)
-        }
-        dialog.window.makeFirstResponder(nil)
+        CompactAlertDialog(alert: alert, completion: completion).beginSheet(on: owner)
+    }
+
+    func beginSheet(on owner: NSWindow) {
+        owner.beginSheet(window) { [self] response in complete(response) }
+        window.makeFirstResponder(nil)
     }
 
     @objc private func selectAction(_ sender: NSButton) {
@@ -126,9 +136,15 @@ final class HelperSettingsDialog: NSObject, NSWindowDelegate {
         if let owner = window.sheetParent {
             owner.endSheet(window, returnCode: response)
         } else {
-            window.orderOut(nil)
-            completion(response)
+            complete(response)
         }
+    }
+
+    private func complete(_ response: NSApplication.ModalResponse) {
+        guard let completion else { return }
+        self.completion = nil
+        window.orderOut(nil)
+        completion(response)
     }
 
     private static func label(_ text: String, font: NSFont, width: CGFloat) -> NSTextField {

@@ -22,10 +22,12 @@ import Combine
         guard let window = app.windows.first(where: { $0.title == localized("About Wakecup") }),
               let content = window.contentView else { throw WakecupError(message: "About did not open") }
         defer { app.windows.forEach { $0.orderOut(nil) } }
-        try expect(content.bounds.width == AppStyle.AboutLayout.width && (170...230).contains(content.bounds.height),
-                   "About must fit its content at the shared width")
+        try expect(content.bounds.width == 420 && (170...230).contains(content.bounds.height),
+                   "The agreed About layout must fit the idle window at 420 pt")
         let controls = descendants(content)
-        guard let status = controls.compactMap({ $0 as? NSTextField }).first(where: { $0.identifier?.rawValue == "WakecupUpdateStatus" }),
+        let fields = controls.compactMap { $0 as? NSTextField }
+        guard let status = fields.first(where: { $0.identifier?.rawValue == "WakecupUpdateStatus" }),
+              let installationStatus = fields.first(where: { $0.identifier?.rawValue == "WakecupInstallUpdateStatus" }),
               let license = controls.compactMap({ $0 as? NSButton }).first(where: { $0.title == localized("License…") }) else {
             throw WakecupError(message: "About actions/status are missing")
         }
@@ -64,21 +66,25 @@ import Combine
             return control
         }
         guard let check = buttons.first(where: { $0.title == localized("Check for Updates") }),
-              let gitHub = buttons.first(where: { $0.title == "GitHub ↗" }),
-              let spinner = controls.first(where: { $0.identifier?.rawValue == "WakecupRefreshUpdateProgress" })
+              let gitHub = buttons.first(where: { $0.title == "GitHub ↗" })
         else { throw WakecupError(message: "Missing native checking controls") }
-        let refresh = try button("WakecupRefreshUpdate")
         let release = try button("WakecupAvailableRelease")
         let install = try button("WakecupInstallUpdate")
         let checkError = localized("Could not check for updates")
-        let downloadError = localized("Could not download or open the DMG.")
+        let earlyDownloadError = localizedFormat("Could not download version %@.", "2.0.0")
+        let earlyDownloadFailure = UpdateInstallationState.failed(.init(releaseTag: "v2.0.0", reason: .download))
+        let installHelp = localized("Wakecup will quit after downloading.\nIn Finder, drag the new version to Applications.")
         let releaseURL = URL(string: "https://github.com/makhnevvitalik/Wakecup/releases/tag/v2.0.0")!
 
-        func answer(tag: String, signed: Bool = false) {
+        func answer(tag: String, hasDiskImage: Bool = false) {
+            var assets: [[String: Any]] = [["name": "Wakecup-update.json", "state": "uploaded", "size": 512]]
+            if hasDiskImage {
+                assets.append(["name": "Wakecup-\(tag.dropFirst())-universal.dmg", "state": "uploaded", "size": 1024])
+            }
             let payload: [String: Any] = [
                 "tag_name": tag,
                 "html_url": UpdateChecker.repositoryURL.absoluteString + "/releases/tag/" + tag,
-                "assets": signed ? [["name": "Wakecup-update.json"]] : []
+                "assets": assets
             ]
             requests.last!(try! JSONSerialization.data(withJSONObject: payload),
                            HTTPURLResponse(url: UpdateChecker.latestReleaseAPIURL, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
@@ -91,9 +97,13 @@ import Combine
         }
 
         func bounds(_ control: NSView) -> NSRect { content.convert(control.bounds, from: control) }
+        func topOffset(_ control: NSView) -> CGFloat { content.bounds.maxY - bounds(control).maxY }
 
         try expect(buttons.allSatisfy { $0.identifier?.rawValue != "WakecupDismissUpdateError" },
                    "Operation feedback in About does not have a separate dismiss action")
+        try expect(buttons.allSatisfy { $0.identifier?.rawValue != "WakecupRefreshUpdate" },
+                   "The text button must be the only update check action")
+        let checkTop = topOffset(check)
         try expect(abs(bounds(gitHub).midY - bounds(license).midY) < 0.5, "GitHub and the license share the footer")
         updates.check()
         settle()
@@ -128,76 +138,151 @@ import Combine
         failCheck()
         updates.check()
         answer(tag: "v2.0.0")
-        try expect(status.isHidden && !release.isHidden && !refresh.isHidden && refresh.isEnabled
-                   && check.isHidden && install.isHidden,
-                   "A successful background check clears the failure and shows the compact release row")
+        try expect(status.isHidden && check.isEnabled && !check.isHidden && !release.isHidden
+                   && install.isHidden && installationStatus.isHidden && abs(topOffset(check) - checkTop) < 1,
+                   "A release with a manifest but without a DMG only adds its link below the persistent check action")
         release.performClick(nil)
         try expect(openedURLs == [releaseURL], "The version link opens the offered release page")
 
         let availableHeight = window.frame.height
-        refresh.performClick(nil)
+        check.performClick(nil)
         settle()
-        try expect(refresh.isHidden && !spinner.isHidden && status.isHidden && window.frame.height == availableHeight,
-                   "The progress indicator replaces the refresh icon without moving the release row")
+        try expect(!check.isEnabled && check.title == localized("Checking…")
+                   && !release.isHidden && status.isHidden && window.frame.height == availableHeight,
+                   "The check button shows progress without moving or hiding the release link")
         failCheck()
         try expect(!status.isHidden && status.stringValue == checkError && !release.isHidden
-                   && !refresh.isHidden && refresh.isEnabled, "A failed retry preserves the confirmed release and the refresh action")
+                   && bounds(status).minY >= bounds(release).maxY
+                   && check.isEnabled, "A failed retry shows feedback under the check action and preserves the release")
         updates.check()
         answer(tag: "v2.0.0")
         try expect(status.isHidden && !release.isHidden, "A successful confirmation of the same release clears the old check error")
-        refresh.performClick(nil)
+        check.performClick(nil)
         failCheck()
         window.close()
         controller.show()
         settle()
-        try expect(status.isHidden && !refresh.isHidden, "Closing About clears manual feedback")
+        try expect(status.isHidden && !check.isHidden, "Closing About clears manual feedback")
 
         updates.check()
         let longTag = "v9000000000000000000.9000000000000000000.9000000000000000000"
-        answer(tag: longTag, signed: true)
-        try expect(!install.isHidden && !install.isEnabled && installer.requests.isEmpty
-                   && status.stringValue == localized("Stop Wakecup and restore normal sleep and brightness before updating."),
-                   "An ongoing session blocks installation and explains how to continue")
-        installer.canStart = true
+        answer(tag: longTag, hasDiskImage: true)
+        try expect(!install.isHidden && !install.isEnabled && installer.requests.isEmpty && status.isHidden
+                   && installationStatus.stringValue == localized("End your Wakecup session to install the update."),
+                   "An ongoing session blocks installation and puts the agreed explanation in its card")
+        installer.blocker = .helper
         settle()
-        let row = [release, refresh, install].map(bounds)
-        let linkLeading = content.convert(release.alignmentRect(forFrame: release.frame), from: release.superview).minX
-        let tagline = controls.compactMap { $0 as? NSTextField }.first {
-            $0.stringValue == localized("AI works. Your Mac stays wide awake.")
-        }!
-        let taglineLeading = content.convert(tagline.alignmentRect(forFrame: tagline.frame), from: tagline.superview).minX
+        try expect(!install.isEnabled && installationStatus.stringValue
+                   == localized("Wait for the helper operation to finish before installing the update."),
+                   "The card must explain a different blocker even while installation remains disabled")
+        installer.blocker = .recovery
+        settle()
+        try expect(!install.isEnabled && installationStatus.stringValue
+                   == localized("Restore normal sleep and brightness before installing the update."),
+                   "Recovery feedback must describe the action that actually unblocks installation")
+        installer.blocker = nil
+        settle()
+        let row = [release, install].map(bounds)
+        let cardContent = installationStatus.superview!
         try expect(row.allSatisfy { content.bounds.contains($0) && abs($0.midY - row[0].midY) <= 1 }
-                   && row[0].maxX <= row[1].minX && row[1].maxX <= row[2].minX
-                   && abs(linkLeading - taglineLeading) < 1 && release.toolTip?.contains(longTag) == true,
-                   "A long version and all three actions must fit and align in one row: \(row), link \(linkLeading), tagline \(taglineLeading)")
+                   && row[0].maxX <= row[1].minX && row[1].maxY < bounds(check).minY
+                   && release.superview?.superview === cardContent && install.superview?.superview === cardContent
+                   && release.toolTip?.contains(longTag) == true && abs(topOffset(check) - checkTop) < 1,
+                   "The release link and installation controls fit together inside their card: \(row)")
         updates.check()
-        answer(tag: "v2.0.0", signed: true)
-        try expect(install.isEnabled && install.title == localized("Download DMG"), "A signed release must offer direct DMG download")
+        answer(tag: "v2.0.0", hasDiskImage: true)
+        try expect(install.isEnabled && install.title == localized("Download and Install…")
+                   && installationStatus.stringValue == installHelp
+                   && install.frame.width >= install.intrinsicContentSize.width
+                   && install.toolTip == localized("Download and open the DMG, then quit Wakecup."),
+                   "A release with both files must offer direct DMG download and describe that Wakecup will quit")
+        let installWidth = install.frame.width
+        check.performClick(nil)
+        failCheck()
+        try expect(!status.isHidden && status.stringValue == checkError,
+                   "A failed manual check must be visible before the next action")
         install.performClick(nil)
         try expect(installer.requests == ["v2.0.0"], "The install button requests the offered release")
-        installer.state = .failed(.diskImage)
+        installer.state = earlyDownloadFailure
         settle()
-        try expect(!status.isHidden && status.stringValue == downloadError && install.isEnabled,
+        try expect(status.isHidden && !installationStatus.isHidden && installationStatus.stringValue == earlyDownloadError && install.isEnabled,
                    "A failed download reports the error next to its retry action")
-        updates.check()
-        answer(tag: "v2.0.0", signed: true)
-        try expect(status.stringValue == downloadError, "Checking the same release cannot resolve a download error")
+        check.performClick(nil)
+        install.performClick(nil)
+        failCheck()
+        installer.state = earlyDownloadFailure
+        settle()
+        try expect(status.isHidden && installationStatus.stringValue == earlyDownloadError && check.isEnabled,
+                   "A manual response that arrives during a download must not restore its previous feedback")
         install.performClick(nil)
         settle()
-        try expect(status.isHidden && install.title == localized("Downloading…") && !install.isEnabled && !refresh.isEnabled,
-                   "Retrying the DMG replaces the error with download progress")
-        installer.state = .opened
+        try expect(status.isHidden && installationStatus.stringValue == installHelp
+                   && install.title == localized("Downloading…") && !install.isEnabled && !check.isEnabled
+                   && install.frame.width == installWidth,
+                   "Retrying the DMG replaces the error with progress in the same button")
+        for (tag, hasDiskImage) in [("v3.0.0", true), ("v4.0.0", false), ("v1.0.0", false)] {
+            updates.check()
+            answer(tag: tag, hasDiskImage: hasDiskImage)
+            try expect(!release.isHidden && release.title.contains("v2.0.0") && !install.isHidden
+                       && install.title == localized("Downloading…") && !install.isEnabled && !check.isEnabled,
+                       "Background result \(tag) must leave the current download visible")
+            release.performClick(nil)
+            try expect(openedURLs.last == releaseURL, "The link must open the version being downloaded")
+        }
+        updates.check()
+        answer(tag: "v3.0.0", hasDiskImage: true)
+        installer.state = earlyDownloadFailure
         settle()
-        let nextSteps = localized("Quit Wakecup, move the new version to Applications, then open it. See Installation in the DMG for help with macOS warnings.")
-        try expect(install.isEnabled && install.toolTip == localized("Download and open DMG")
-                   && !status.isHidden && status.stringValue == nextSteps && content.bounds.contains(bounds(status)),
-                   "After opening the DMG, About must show the manual installation instructions without clipping")
-        installer.state = .failed(.diskImage)
+        try expect(!release.isHidden && release.title.contains("v3.0.0") && !install.isHidden && install.isEnabled
+                   && check.isEnabled && installationStatus.stringValue == earlyDownloadError,
+                   "The card offers v3.0.0 and explains the failed v2.0.0 download")
+        release.performClick(nil)
+        try expect(openedURLs.last?.lastPathComponent == "v3.0.0", "The release link targets the available version")
+        updates.check()
+        answer(tag: "v4.0.0")
+        try expect(!release.isHidden && release.title.contains("v4.0.0") && install.isHidden
+                   && installationStatus.stringValue == earlyDownloadError,
+                   "A link-only release still shows the result of the previous attempt")
+        updates.check()
+        answer(tag: "v1.0.0")
+        try expect(release.isHidden && install.isHidden && !installationStatus.isHiddenOrHasHiddenAncestor
+                   && installationStatus.stringValue == earlyDownloadError,
+                   "The failure remains visible when discovery no longer offers any release")
+        updates.check()
+        answer(tag: "v3.0.0", hasDiskImage: true)
+        install.performClick(nil)
         settle()
+        try expect(installer.requests.last == "v3.0.0" && installationStatus.stringValue == installHelp
+                   && install.title == localized("Downloading…"),
+                   "A new attempt downloads the available release and replaces the previous failure")
+        installer.state = .failed(.init(releaseTag: "v3.0.0", reason: .verification))
+        settle()
+        try expect(installationStatus.stringValue == localizedFormat("Could not verify the update to version %@.", "3.0.0"),
+                   "The signature failure appears within the installation card")
+        check.performClick(nil)
+        try expect(installationStatus.stringValue == installHelp, "Checking clears the versioned error immediately")
+        failCheck()
+        try expect(status.stringValue == checkError && installationStatus.stringValue == installHelp,
+                   "A new check replaces an old verification error with the current network error")
+        check.performClick(nil)
+        answer(tag: "v2.0.0", hasDiskImage: true)
+        try expect(installationStatus.stringValue == installHelp, "Checking clears the verification failure")
+        installer.state = .failed(.init(releaseTag: "v2.0.0", reason: .openDiskImage))
+        settle()
+        try expect(installationStatus.stringValue == localizedFormat("Could not open the disk image for version %@.", "2.0.0"),
+                   "An image that cannot open describes a different failure from a download")
         window.close()
         controller.show()
         settle()
-        try expect(install.isEnabled && status.isHidden, "Closing About clears the download error")
+        try expect(install.isEnabled && status.isHidden && installationStatus.stringValue == installHelp,
+                   "Closing About clears the download error")
+        install.performClick(nil)
+        window.close()
+        installer.state = earlyDownloadFailure
+        settle()
+        controller.show()
+        settle()
+        try expect(installationStatus.stringValue == installHelp, "An error that occurred while About was closed stays dismissed")
         license.performClick(nil)
         settle()
         guard let licenses = app.windows.first(where: { $0.title == localized("Wakecup License") }),
@@ -206,7 +291,7 @@ import Combine
                    "A single license must not have an empty third-party selector")
         try expect(Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "txt") == nil,
                    "Obsolete third-party notice must not remain bundled")
-        print("PASS: About layout, update checks, direct DMG download and manual installation instructions (\(language))")
+        print("PASS: About layout, update checks, download and quit action, and error recovery (\(language))")
     }
 
     private static func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.15)) }
@@ -226,21 +311,19 @@ private final class AboutUpdateRequest: UpdateRequestTask {
 
 @MainActor
 private final class AboutUpdateInstaller: UpdateInstallationActions {
-    @Published var canStart = false
-    @Published var state: UpdateInstallationState = .ready
+    @Published var blocker: UpdateInstallationBlock? = .session
+    @Published var state: UpdateInstallationState = .idle
     var changes: AnyPublisher<Void, Never> {
-        $canStart.map { _ in () }.merge(with: $state.map { _ in () })
+        $blocker.map { _ in () }.merge(with: $state.map { _ in () })
             .receive(on: DispatchQueue.main).eraseToAnyPublisher()
     }
     var requests: [String] = []
-    func state(for release: AvailableRelease?) -> UpdateInstallationState {
-        release?.canInstall == true ? state : .unavailable
-    }
-    func install(_ release: AvailableRelease) {
+    func install(_ release: AvailableRelease) -> Bool {
         requests.append(release.tag)
-        state = .working
+        state = .downloading(release)
+        return true
     }
     func clearFailure() {
-        if case .failed = state { state = .ready }
+        if case .failed = state { state = .idle }
     }
 }

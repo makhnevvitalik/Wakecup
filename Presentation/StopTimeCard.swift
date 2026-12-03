@@ -67,7 +67,7 @@ struct StopTimeCard: View {
             HStack(spacing: 6) {
                 Text(caption(using: clock))
                     .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(visibleIssue == nil ? Color.primary : Color.red)
+                    .foregroundStyle(visibleIssue == nil ? Color.primary : Color(nsColor: AppStyle.Color.error))
                 if visibleIssue == .past {
                     Button(localized("Tomorrow")) {
                         if let tomorrow = clock.tomorrow(from: model.currentDate) { selectDay(tomorrow) }

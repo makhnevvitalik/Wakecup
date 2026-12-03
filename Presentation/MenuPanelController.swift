@@ -63,8 +63,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
     private let container = NSViewController()
     private var settingsWindow: WakecupPanel?
     private var standaloneShortcutEditor: DisplayShortcutEditor?
-    private var thermalStopWarning: NSAlert?
-    private var standaloneThermalResponse: ((NSApplication.ModalResponse) -> Void)?
+    private var thermalStopWarning: CompactAlertDialog?
     private let model: SessionModel
     private let hosting: MenuHostingController<WakecupOptionsView>
     private let header: MenuHostingController<WakecupHeaderView>
@@ -240,7 +239,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
     }
 
     private func raiseStandaloneThermalWarning() -> Bool {
-        guard standaloneThermalResponse != nil, let window = thermalStopWarning?.window, window.isVisible else { return false }
+        guard let window = thermalStopWarning?.window, window.sheetParent == nil, window.isVisible else { return false }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         return true
@@ -315,10 +314,6 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
-        if standaloneThermalResponse != nil, window === thermalStopWarning?.window {
-            finishStandaloneThermalWarning(.abort)
-            return
-        }
         guard window === settingsWindow || window === panel else { return }
         clearLoginResult()
         settingsWindow?.makeFirstResponder(nil)
@@ -381,59 +376,34 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
             alert.alertStyle = .warning
             alert.messageText = localized("Disable stopping when hot?")
             alert.informativeText = localized("thermal.stop.disable.warning")
+            alert.addButton(withTitle: localized(self.model.phase == .active ? "Continue" : "Disable stopping")).keyEquivalent = ""
             alert.addButton(withTitle: localized("Cancel")).keyEquivalent = "\u{1b}"
-            alert.addButton(withTitle: localized(self.model.phase == .active ? "Continue" : "Disable stopping"))
-            let checkbox = NSButton(checkboxWithTitle: localized("I understand the risk. Do not show this warning again."),
+            let checkbox = NSButton(checkboxWithTitle: localized("I accept the risk. Do not show this warning again."),
                                     target: nil, action: nil)
             checkbox.state = .off
-            checkbox.sizeToFit()
+            checkbox.font = AppStyle.Font.body
             alert.accessoryView = checkbox
-            self.thermalStopWarning = alert
 
             let returnToSource = owner == nil ? self.leaveForAuxiliaryWindow(restoreFocusMatching: "WakecupThermalStopLevel") : nil
-            let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            let dialog = CompactAlertDialog(alert: alert, firstButtonIsDefault: false) { [weak self] response in
                 self?.thermalStopWarning = nil
-                completion(response == .alertSecondButtonReturn ? (checkbox.state == .on ? .remember : .once) : nil)
+                completion(response == .alertFirstButtonReturn ? (checkbox.state == .on ? .remember : .once) : nil)
                 returnToSource?()
             }
+            self.thermalStopWarning = dialog
             if let owner {
-                alert.beginSheetModal(for: owner, completionHandler: finish)
+                dialog.beginSheet(on: owner)
             } else {
-                self.standaloneThermalResponse = finish
-                for (index, button) in alert.buttons.enumerated() {
-                    button.tag = index
-                    button.target = self
-                    button.action = #selector(self.respondToStandaloneThermalWarning(_:))
-                }
-                alert.layout()
-                let window = alert.window
-                window.delegate = self
-                window.level = .normal
-                window.isReleasedWhenClosed = false
-                (window as? NSPanel)?.hidesOnDeactivate = false
-                window.center()
+                dialog.window.center()
                 NSApp.activate(ignoringOtherApps: true)
-                window.makeKeyAndOrderFront(nil)
+                AppStyle.showWithoutInitialControlFocus(dialog.window)
             }
         }
     }
 
-    @objc private func respondToStandaloneThermalWarning(_ sender: NSButton) {
-        finishStandaloneThermalWarning(sender.tag == 1 ? .alertSecondButtonReturn : .alertFirstButtonReturn)
-    }
-
-    private func finishStandaloneThermalWarning(_ response: NSApplication.ModalResponse) {
-        guard let finish = standaloneThermalResponse else { return }
-        standaloneThermalResponse = nil
-        let window = thermalStopWarning?.window
-        window?.delegate = nil
-        window?.orderOut(nil)
-        finish(response)
-    }
-
     func settingsSheetOwner() -> NSWindow? {
         showWindow()
-        guard standaloneThermalResponse == nil, settingsWindow?.attachedSheet == nil else { return nil }
+        guard thermalStopWarning == nil, settingsWindow?.attachedSheet == nil else { return nil }
         return settingsWindow
     }
 

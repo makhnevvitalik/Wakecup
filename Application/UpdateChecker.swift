@@ -33,20 +33,14 @@ enum UpdateCheckResult: Equatable {
 
 @MainActor
 final class UpdateChecker: ObservableObject {
-    enum State: Equatable {
-        case idle, checking
-        case finished(UpdateCheckResult)
-    }
     typealias Completion = @Sendable (Data?, URLResponse?, Error?) -> Void
     typealias Transport = (URLRequest, @escaping Completion) -> UpdateRequestTask
 
     nonisolated static let repositoryURL = URL(string: "https://github.com/makhnevvitalik/Wakecup")!
-    nonisolated static let latestReleaseURL = URL(string: "https://github.com/makhnevvitalik/Wakecup/releases/latest")!
     nonisolated static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/makhnevvitalik/Wakecup/releases/latest")!
 
     nonisolated static let automaticCheckInterval: Duration = .seconds(24 * 60 * 60)
 
-    private(set) var state = State.idle
     @Published private(set) var availableRelease: AvailableRelease?
     private var automaticChecks: Task<Void, Never>?
     private let currentVersion: () -> String?
@@ -79,10 +73,9 @@ final class UpdateChecker: ObservableObject {
 
     func check(completion: ((UpdateCheckResult) -> Void)? = nil) {
         if let completion { listeners.append(completion) }
-        guard state != .checking else { return }
+        guard requestID == nil else { return }
         let id = UUID()
         requestID = id
-        state = .checking
         let version = currentVersion()
         var request = URLRequest(url: Self.latestReleaseAPIURL,
                                  cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
@@ -103,7 +96,6 @@ final class UpdateChecker: ObservableObject {
                 }
                 let listeners = self.listeners
                 self.listeners.removeAll()
-                self.state = .finished(result)
                 for listener in listeners { listener(result) }
             }
         }
@@ -130,36 +122,31 @@ final class UpdateChecker: ObservableObject {
         guard let data, data.count <= 1_048_576,
               let release = try? JSONDecoder().decode(Release.self, from: data),
               release.prerelease != true, release.draft != true,
-              let latest = AppVersion(release.tagName) else { return .failure(.invalidRelease) }
+              let latest = AppVersion(releaseTag: release.tagName) else { return .failure(.invalidRelease) }
         guard let currentVersion, let current = AppVersion(currentVersion) else { return .failure(.currentVersion) }
         guard latest > current else { return .upToDate }
-        let url = release.htmlURL.flatMap(trustedReleaseURL) ?? latestReleaseURL
         let tag = release.tagName
-        let hasSignedUpdate = tag.hasPrefix("v") && AppVersion(String(tag.dropFirst())) != nil
-            && release.assets?.contains(where: { $0.name == "Wakecup-update.json" }) == true
-        return .updateAvailable(AvailableRelease(tag: tag, url: url, canInstall: hasSignedUpdate))
+        let url = repositoryURL.appendingPathComponent("releases/tag").appendingPathComponent(tag)
+        let uploadedAssets = Set((release.assets ?? []).filter(\.isUploaded).map(\.name))
+        let diskImageName = UpdatePackage.diskImageName(version: String(tag.dropFirst()))
+        let canInstall = uploadedAssets.contains(UpdatePackage.manifestName) && uploadedAssets.contains(diskImageName)
+        return .updateAvailable(AvailableRelease(tag: tag, url: url, canInstall: canInstall))
     }
 
     private struct Release: Decodable {
         let tagName: String
-        let htmlURL: String?
         let prerelease: Bool?
         let draft: Bool?
         let assets: [Asset]?
-        struct Asset: Decodable { let name: String }
-        enum CodingKeys: String, CodingKey {
-            case tagName = "tag_name", htmlURL = "html_url", prerelease, draft, assets
-        }
-    }
+        struct Asset: Decodable {
+            let name: String
+            let state: String?
+            let size: Int64?
 
-    nonisolated private static func trustedReleaseURL(_ raw: String) -> URL? {
-        guard let url = URL(string: raw), let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme == "https", parts.host?.lowercased() == "github.com",
-              parts.user == nil, parts.password == nil, parts.port == nil,
-              parts.query == nil, parts.fragment == nil,
-              parts.path.hasPrefix("/makhnevvitalik/Wakecup/releases/tag/"),
-              !parts.path.dropFirst("/makhnevvitalik/Wakecup/releases/tag/".count).isEmpty,
-              !parts.path.split(separator: "/").contains("..") else { return nil }
-        return url
+            var isUploaded: Bool { state == "uploaded" && (size ?? 0) > 0 }
+        }
+        enum CodingKeys: String, CodingKey {
+            case tagName = "tag_name", prerelease, draft, assets
+        }
     }
 }

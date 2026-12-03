@@ -9,7 +9,7 @@ struct UpdatePackage: Decodable {
     static let signer = "5a060a3bffbaf8e156e523d180bf68fb3db98367a2d86d76557345edef9d657e"
     static let bundleIdentifier = "local.wakecup"
 
-    struct Identity: Equatable {
+    struct Identity {
         let version: String
         let build: Int
 
@@ -21,7 +21,7 @@ struct UpdatePackage: Decodable {
         init?(bundle: Bundle) {
             guard bundle.bundleIdentifier == UpdatePackage.bundleIdentifier,
                   let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                  UpdatePackage.isReleaseVersion(version),
+                  AppVersion(releaseVersion: version) != nil,
                   let number = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
                   let build = Int(number), build > 0 else { return nil }
             self.init(version: version, build: build)
@@ -47,21 +47,16 @@ struct UpdatePackage: Decodable {
     let format: Int
     let version: String
     let build: Int
-    let zip: Asset
+    private let zip: Asset?
     let dmg: Asset
     var releaseTag: String { "v" + version }
-
-    static func isReleaseVersion(_ value: String) -> Bool {
-        value.split(separator: ".", omittingEmptySubsequences: false).count == 3
-            && AppVersion(value) != nil && value.utf8.allSatisfy { (48...57).contains($0) || $0 == 46 }
-    }
 
     static func assetURL(tag: String, name: String) -> URL {
         URL(string: "https://github.com/makhnevvitalik/Wakecup/releases/download/")!
             .appendingPathComponent(tag).appendingPathComponent(name)
     }
 
-    func name(extension pathExtension: String) -> String { "Wakecup-\(version)-universal.\(pathExtension)" }
+    static func diskImageName(version: String) -> String { "Wakecup-\(version)-universal.dmg" }
 
     private struct Envelope: Decodable { let manifest: Data; let signature: Data }
 
@@ -70,10 +65,10 @@ struct UpdatePackage: Decodable {
               SecKeyVerifySignature(key, .rsaSignatureMessagePKCS1v15SHA256,
                                     envelope.manifest as CFData, envelope.signature as CFData, nil),
               let package = try? JSONDecoder().decode(Self.self, from: envelope.manifest), package.format == 1,
-              isReleaseVersion(package.version), package.releaseTag == releaseTag,
-              let updateVersion = AppVersion(package.version), let installedVersion = AppVersion(installed.version),
+              package.releaseTag == releaseTag, let updateVersion = AppVersion(releaseVersion: package.version),
+              let installedVersion = AppVersion(releaseVersion: installed.version),
               updateVersion > installedVersion, package.build > installed.build,
-              package.zip.isValid, package.dmg.isValid else { throw Failure.invalidManifest }
+              package.zip?.isValid != false, package.dmg.isValid else { throw Failure.invalidManifest }
         return package
     }
 

@@ -24,7 +24,7 @@ import AppKit
                               ("unavailable", .unavailable), ("missing", .missing), ("long-error", .unavailable)] {
             for selected in [false, true] {
                 defaults.set(selected, forKey: "useInstalledHelper")
-                var captured: HelperSettingsDialog?
+                var captured: CompactAlertDialog?
                 var acceptChange = false
                 var installationRequests = 0
                 let helper = PrivilegedHelperController(defaults: defaults, makeInstallationTask: { _ in
@@ -34,7 +34,7 @@ import AppKit
                    requestInformation: { $0(.success(HelperInformation(manifest: manifest, clientConfirmed: true))) })
                 let model = helperTestModel(defaults: defaults, helper: helper)
                 let interaction = HelperPresentation(activate: {}, settingsOwner: { owner }, presentSettings: { alert, _, completion in
-                    let dialog = HelperSettingsDialog(alert: alert, completion: completion)
+                    let dialog = CompactAlertDialog(alert: alert, completion: completion)
                     captured = dialog
                     (acceptChange ? dialog.buttons.first : dialog.buttons.last)?.performClick(nil)
                 }).interaction
@@ -47,7 +47,9 @@ import AppKit
                 try expect(content.frame.width == 560, "Helper dialog width must remain 560 points")
                 try expect(dialog.window.frame.height <= (NSScreen.main?.visibleFrame.height ?? 800),
                            "Long diagnostics must not push the dialog beyond the visible screen")
-                let mode = dialog.modeLabel
+                guard let mode = dialog.accessoryView as? NSTextField else {
+                    throw WakecupError(message: "Helper dialog is missing the permission-mode summary")
+                }
                 try expect(!mode.isSelectable && !mode.acceptsFirstResponder, "Static summary must not take focus")
                 let needed = mode.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: mode.frame.width, height: 1000)).height
                 try expect(mode.frame.height + 1 >= needed, "Permission-mode explanation is clipped")

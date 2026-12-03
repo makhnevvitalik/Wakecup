@@ -138,7 +138,7 @@ import AppKit
         try expect(editor.draft == blocked && !editor.saveButton.isEnabled && saved.isEmpty
             && editor.feedback.label.stringValue == localized("display.shortcut.systemConflict"),
             "A confirmed system conflict shows the recorded chord and blocks saving")
-        let banner = try expectBanner(editor, tinted: .systemRed)
+        let banner = try expectBanner(editor, tinted: AppStyle.Color.error)
         window.contentView!.layoutSubtreeIfNeeded()
         let growth = window.frame.height - initialFrame.height
         let captureFrame = window.convertToScreen(editor.captureBox.convert(editor.captureBox.bounds, to: nil))
@@ -369,7 +369,7 @@ import AppKit
         try expect(attempts == 1 && !editor.saveButton.isEnabled,
                    "Retry or a modifier preview alone cannot accept a rejected shortcut")
         window.makeFirstResponder(editor.captureBox)
-        _ = try expectBanner(editor, tinted: .systemRed)
+        _ = try expectBanner(editor, tinted: AppStyle.Color.error)
         try snapshot(editor, language: language, state: "registration-error")
         registrationFails = false
         let safe = DisplayShortcut(keyCode: 97, modifiers: DisplayShortcut.control | DisplayShortcut.option)

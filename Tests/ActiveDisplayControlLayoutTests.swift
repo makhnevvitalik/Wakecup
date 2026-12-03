@@ -16,7 +16,7 @@ import SwiftUI
         let translationsURL = resources.appendingPathComponent(language + ".lproj/Localizable.strings")
         let translationsData = try Data(contentsOf: translationsURL)
         let translations = try PropertyListSerialization.propertyList(from: translationsData, format: nil) as! [String: String]
-        for key in ["Display backlight", "May turn off", "Keep on", "Backlight off", "Backlight shortcut", "Backlight turns off in %@", "%ld s", "Cancel backlight countdown", "Cancel turning off the backlight", "display.shortcut.summary", "Stop when hot", "thermal.stop.help", "Critical", "Serious", "Do not stop", "Disable stopping when hot?", "thermal.stop.disable.warning", "Disable stopping", "I understand the risk. Do not show this warning again."] {
+        for key in ["Display backlight", "May turn off", "Keep on", "Backlight off", "Backlight shortcut", "Backlight turns off in %@", "%ld s", "Cancel backlight countdown", "Cancel turning off the backlight", "display.shortcut.summary", "Stop when hot", "thermal.stop.help", "Critical", "Serious", "Do not stop", "Disable stopping when hot?", "thermal.stop.disable.warning", "Disable stopping", "I accept the risk. Do not show this warning again."] {
             try expect(translations[key] != nil && localized(key) == translations[key], "Test must render the packaged language: \(key)")
         }
         let suite = "WakecupLiveDisplayLayout-" + UUID().uuidString
@@ -152,7 +152,7 @@ import SwiftUI
         let updates = UpdateChecker(currentVersion: { "1.0.0" }) { request, complete in
             UpdateFixtureTask {
                 let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)
-                let payload = #"{"tag_name":"v2.0.0","html_url":"\#(releaseURL.absoluteString)","assets":[{"name":"Wakecup-update.json"}]}"#
+                let payload = #"{"tag_name":"v2.0.0","html_url":"\#(releaseURL.absoluteString)","assets":[{"name":"Wakecup-update.json","state":"uploaded","size":512},{"name":"Wakecup-2.0.0-universal.dmg","state":"uploaded","size":1024}]}"#
                 complete(Data(payload.utf8), response, nil)
             }
         }
@@ -248,7 +248,7 @@ import SwiftUI
                    "Activating the header button must open About without launching a browser")
         let install = aboutWindow.contentView.map(descendants)?.compactMap { $0 as? NSButton }
             .first { $0.identifier?.rawValue == "WakecupInstallUpdate" }
-        try expect(install?.title == localized("Download DMG") && install?.isEnabled == true
+        try expect(install?.title == localized("Download and Install…") && install?.isEnabled == true
                    && install?.isHidden == false && installationRequests == 0,
                    "Opening About must show the update and wait for the user's Install click")
         aboutWindow.performClose(nil)
@@ -405,9 +405,12 @@ import SwiftUI
                 .contains(where: { $0.title == localized("Continue") }) } == true
         }), let warningContent = warning.contentView,
             let cancel = descendants(warningContent).compactMap({ $0 as? NSButton })
-                .first(where: { $0.title == localized("Cancel") }) else {
+                .first(where: { $0.title == localized("Cancel") }),
+            let confirm = descendants(warningContent).compactMap({ $0 as? NSButton })
+                .first(where: { $0.title == localized("Continue") }) else {
             throw WakecupError(message: "Expected the standalone thermal warning")
         }
+        try expectCompactThermalActions(cancel: cancel, confirm: confirm)
         try expect(stoppedWhileOpen && NSApp.modalWindow == nil && warning.sheetParent == nil && !panel.isVisible,
                    "A menu-bar warning must allow queued session commands without opening settings")
         try expect(model.thermalStopLevel == originalLevel, "Stopping while the warning is open keeps the selected threshold")
@@ -429,7 +432,7 @@ import SwiftUI
               let picker = descendants(view).compactMap({ $0 as? NSPopUpButton }).first(where: {
                   $0.identifier?.rawValue == "WakecupThermalStopLevel"
               }) else { throw WakecupError(message: "Expected the thermal picker in settings") }
-        let heading = localized("I understand the risk. Do not show this warning again.")
+        let heading = localized("I accept the risk. Do not show this warning again.")
         let initialLevel = model.thermalStopLevel
 
         func select(_ index: Int) {
@@ -445,9 +448,12 @@ import SwiftUI
             }
             let buttons = descendants(content).compactMap { $0 as? NSButton }
             guard let checkbox = buttons.first(where: { $0.title == heading }),
+                  let cancel = buttons.first(where: { $0.title == localized("Cancel") }),
+                  let confirm = buttons.first(where: { $0.title == localized("Disable stopping") }),
                   let button = buttons.first(where: { $0.title == localized(title) }) else {
                 throw WakecupError(message: "Expected both warning controls")
             }
+            try expectCompactThermalActions(cancel: cancel, confirm: confirm)
             try expect(checkbox.state == .off && checkbox.fittingSize.width <= checkbox.frame.width + 1,
                        "The translated checkbox must fit and start unchecked")
             checkbox.state = remember ? .on : .off
@@ -487,6 +493,19 @@ import SwiftUI
         try expect(owner.attachedSheet == nil && model.thermalStopLevel == .disabled,
                    "Explicitly suppressing the warning must apply subsequent selections directly")
         select(1)
+    }
+
+    @MainActor private static func expectCompactThermalActions(cancel: NSButton, confirm: NSButton) throws {
+        for button in [cancel, confirm] {
+            try expect(button.controlSize == .small && button.bezelStyle == .rounded
+                       && button.font?.isEqual(AppStyle.Font.controlLabel) == true,
+                       "Thermal warning actions must use the shared compact button style")
+        }
+        try expect(cancel.superview === confirm.superview && cancel.frame.maxX < confirm.frame.minX
+                   && abs(cancel.frame.midY - confirm.frame.midY) < 0.5,
+                   "Cancel must sit to the left of confirmation in the same row")
+        try expect(cancel.keyEquivalent == "\u{1b}" && confirm.keyEquivalent != "\r",
+                   "Escape must cancel and Return must not accept thermal risk by default")
     }
 
     private static func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }

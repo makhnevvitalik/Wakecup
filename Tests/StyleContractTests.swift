@@ -8,6 +8,7 @@ import SwiftUI
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         app.finishLaunching()
+        try checkErrorContrast()
         let referenceScale: [(NSFont, CGFloat)] = [
             (AppStyle.Font.body, 13), (AppStyle.Font.emphasizedBody, 13),
             (AppStyle.Font.controlLabel, 13), (AppStyle.Font.statusText, 13),
@@ -122,7 +123,38 @@ import SwiftUI
                    "Opening the window must close the panel and return the shared content")
         settingsWindow.performClose(nil)
         try expect(!settingsWindow.isVisible, "The settings window must support normal closing")
-        print("PASS: shared text scale, menu order, aligned headings and both opening paths")
+        print("PASS: shared error contrast, text scale, menu order, aligned headings and both opening paths")
+    }
+
+    private static func checkErrorContrast() throws {
+        let surfaces: [(String, NSColor)] = [
+            ("card", AppStyle.Color.cardBackground), ("window", .windowBackgroundColor), ("field", .textBackgroundColor)
+        ]
+        let appearances: [NSAppearance.Name] = [
+            .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua
+        ]
+        for name in appearances {
+            var ratios: [(String, CGFloat)] = []
+            NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                let text = luminance(AppStyle.Color.error)
+                ratios = surfaces.map { surface, color in
+                    let background = luminance(color)
+                    return (surface, (max(text, background) + 0.05) / (min(text, background) + 0.05))
+                }
+            }
+            try expect(ratios.count == surfaces.count, "Missing contrast measurements for \(name.rawValue)")
+            for (surface, ratio) in ratios {
+                try expect(ratio >= 4.5, "Error text on the \(surface) must reach 4.5:1 in \(name.rawValue), got \(ratio)")
+            }
+        }
+    }
+
+    private static func luminance(_ color: NSColor) -> CGFloat {
+        let rgb = color.usingColorSpace(.sRGB)!
+        func linear(_ channel: CGFloat) -> CGFloat {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
     }
 
     private static func checkBackgroundFocusReset(in window: NSWindow) throws {

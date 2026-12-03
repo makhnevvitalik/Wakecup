@@ -156,8 +156,6 @@
 	<string>Датчик крышки недоступен.</string>
 	<key>The previous session was interrupted. Restore normal sleep before starting again.</key>
 	<string>Работа Wakecup была прервана. Восстанови обычный сон перед повторным включением.</string>
-	<key>The repository or a public release has not been published yet.</key>
-	<string>Публичного релиза пока нет.</string>
 	<key>There is no interrupted session to recover.</key>
 	<string>Восстановление сна после прерванной работы Wakecup не требуется.</string>
 	<key>Unknown SleepDisabled value.</key>
@@ -773,10 +771,10 @@ Wakecup не меняет таймеры сна, выключения экран
 	<string>Отключить остановку при нагреве?</string>
 	<key>Disable stopping</key>
 	<string>Отключить остановку</string>
-	<key>I understand the risk. Do not show this warning again.</key>
-	<string>Понимаю риск. Больше не показывать это предупреждение.</string>
+	<key>I accept the risk. Do not show this warning again.</key>
+	<string>Принимаю риск. Больше не показывать это предупреждение.</string>
 	<key>thermal.stop.disable.warning</key>
-	<string>Wakecup будет удерживать Mac от сна, даже если macOS сообщит о критическом нагреве. В этом режиме следи за нагревом и обеспечь вентиляцию. Встроенная защита Mac продолжит работать.</string>
+	<string>Wakecup будет удерживать Mac от сна, даже если macOS сообщит о критическом нагреве. Следите за нагревом и обеспечьте вентиляцию. Встроенная защита Mac продолжит работать.</string>
 	<key>Stop when hot</key>
 	<string>Остановить при нагреве</string>
 	<key>Serious</key>
@@ -1054,21 +1052,31 @@ Wakecup не меняет таймеры сна, выключения экран
 	<string>Продолжить</string>
 	<key>Wakecup stopped before the thermal cutoff could change.</key>
 	<string>Wakecup остановился до смены порога нагрева.</string>
-	<key>Download and open DMG</key>
-	<string>Скачать и открыть DMG</string>
+	<key>Download and open the DMG, then quit Wakecup.</key>
+	<string>Скачать и открыть DMG, затем завершить Wakecup.</string>
 	<key>Could not check for updates</key>
 	<string>Не удалось проверить обновления</string>
-	<key>Download DMG</key>
-	<string>Скачать DMG</string>
-	<key>Stop Wakecup and restore normal sleep and brightness before updating.</key>
-	<string>Завершите сеанс и дождитесь восстановления сна и подсветки, чтобы обновить Wakecup.</string>
-	<key>Could not verify the update. Try checking for updates again.</key>
-	<string>Не удалось проверить подпись обновления. Повторите проверку обновлений.</string>
-	<key>Could not download or open the DMG.</key>
-	<string>Не удалось скачать или открыть DMG.</string>
 	<key>Downloading…</key>
 	<string>Скачиваем…</string>
-	<key>Quit Wakecup, move the new version to Applications, then open it. See Installation in the DMG for help with macOS warnings.</key>
-	<string>Закройте Wakecup, перенесите новую версию в «Программы» и откройте её. Если macOS остановит запуск, откройте «Установка» в DMG.</string>
+	<key>Download and Install…</key>
+	<string>Скачать и установить…</string>
+	<key>End your Wakecup session to install the update.</key>
+	<string>Завершите сеанс Wakecup, чтобы установить обновление.</string>
+	<key>Restore normal sleep and brightness before installing the update.</key>
+	<string>Восстановите сон и подсветку, чтобы установить обновление.</string>
+	<key>Wait for the helper operation to finish before installing the update.</key>
+	<string>Дождитесь завершения операции помощника, чтобы установить обновление.</string>
+	<key>Wakecup will quit after downloading.
+In Finder, drag the new version to Applications.</key>
+	<string>После скачивания Wakecup закроется.
+В Finder перетащите новую версию в «Программы».</string>
+	<key>Could not download version %@.</key>
+	<string>Не удалось скачать версию %@.</string>
+	<key>Could not open the disk image for version %@.</key>
+	<string>Не удалось открыть образ версии %@.</string>
+	<key>Could not verify the update to version %@.</key>
+	<string>Не удалось проверить обновление до версии %@.</string>
+	<key>The repository or a public release has not been published yet.</key>
+	<string>Публичных релизов пока нет.</string>
 </dict>
 </plist>

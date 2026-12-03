@@ -88,7 +88,7 @@ final class StopTimeFieldView: NSView, NSTextFieldDelegate {
         period.isEnabled = enabled
         period.setAccessibilityLabel(localized("Time of day"))
         field.isEnabled = enabled; field.isEditable = enabled; stepper.isEnabled = enabled
-        field.textColor = invalid && field.currentEditor() == nil ? .systemRed : .labelColor
+        field.textColor = invalid && field.currentEditor() == nil ? AppStyle.Color.error : .labelColor
         field.setAccessibilityLabel(localized("End time"))
         field.toolTip = localizedFormat("Enter a time such as %@.", clock.example(on: now))
         stepper.setAccessibilityLabel(localized("End time"))

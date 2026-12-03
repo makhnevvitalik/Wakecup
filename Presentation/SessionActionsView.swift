@@ -320,7 +320,7 @@ struct SessionFeedbackView: View {
             }
         }
         .font(Font(AppStyle.Font.supportingText))
-        .foregroundStyle(feedback.style == .error ? Color.red : Color(nsColor: AppStyle.Color.stateDetailText))
+        .foregroundStyle(Color(nsColor: feedback.style == .error ? AppStyle.Color.error : AppStyle.Color.stateDetailText))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("WakecupSessionNotice")
         .help(feedback.text)

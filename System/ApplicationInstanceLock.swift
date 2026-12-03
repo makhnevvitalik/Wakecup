@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// Serializes app startup and bundle replacement for the current user.
+/// Limits Wakecup to one running instance per user.
 final class ApplicationInstanceLock {
     struct AlreadyRunning: LocalizedError {
         var errorDescription: String? { "Wakecup is already running." }
@@ -17,7 +17,7 @@ final class ApplicationInstanceLock {
 
     private let descriptor: Int32
 
-    init(directory: String = runtimeDirectory) throws {
+    init(directory: String) throws {
         guard mkdir(directory, 0o700) == 0 || errno == EEXIST else {
             throw WakecupError(message: "Cannot create the Wakecup runtime directory.")
         }

@@ -156,8 +156,6 @@ When this is off, Wakecup only works while external power is connected. Unpluggi
 	<string>The lid sensor is unavailable.</string>
 	<key>The previous session was interrupted. Restore normal sleep before starting again.</key>
 	<string>The previous session was interrupted. Restore normal sleep before starting again.</string>
-	<key>The repository or a public release has not been published yet.</key>
-	<string>No public release yet.</string>
 	<key>There is no interrupted session to recover.</key>
 	<string>There is no interrupted session to recover.</string>
 	<key>Unknown SleepDisabled value.</key>
@@ -773,8 +771,8 @@ During installation, macOS asks for administrator permission. Your password is n
 	<string>Disable stopping when hot?</string>
 	<key>Disable stopping</key>
 	<string>Disable stopping</string>
-	<key>I understand the risk. Do not show this warning again.</key>
-	<string>I understand the risk. Do not show this warning again.</string>
+	<key>I accept the risk. Do not show this warning again.</key>
+	<string>I accept the risk. Do not show this warning again.</string>
 	<key>thermal.stop.disable.warning</key>
 	<string>Wakecup will keep your Mac awake even if macOS reports a critical thermal state. Monitor your Mac and make sure it has good ventilation. Your Mac’s built-in protection will continue to work.</string>
 	<key>Stop when hot</key>
@@ -1054,21 +1052,31 @@ During installation, macOS asks for administrator permission. Your password is n
 	<string>Continue</string>
 	<key>Wakecup stopped before the thermal cutoff could change.</key>
 	<string>Wakecup stopped before the thermal cutoff could change.</string>
-	<key>Download and open DMG</key>
-	<string>Download and open DMG</string>
+	<key>Download and open the DMG, then quit Wakecup.</key>
+	<string>Download and open the DMG, then quit Wakecup.</string>
 	<key>Could not check for updates</key>
 	<string>Could not check for updates</string>
-	<key>Download DMG</key>
-	<string>Download DMG</string>
-	<key>Stop Wakecup and restore normal sleep and brightness before updating.</key>
-	<string>Stop Wakecup and restore normal sleep and brightness before updating.</string>
-	<key>Could not verify the update. Try checking for updates again.</key>
-	<string>Could not verify the update. Try checking for updates again.</string>
-	<key>Could not download or open the DMG.</key>
-	<string>Could not download or open the DMG.</string>
 	<key>Downloading…</key>
 	<string>Downloading…</string>
-	<key>Quit Wakecup, move the new version to Applications, then open it. See Installation in the DMG for help with macOS warnings.</key>
-	<string>Quit Wakecup, move the new version to Applications, then open it. See Installation in the DMG for help with macOS warnings.</string>
+	<key>Download and Install…</key>
+	<string>Download and Install…</string>
+	<key>End your Wakecup session to install the update.</key>
+	<string>End your Wakecup session to install the update.</string>
+	<key>Restore normal sleep and brightness before installing the update.</key>
+	<string>Restore normal sleep and brightness before installing the update.</string>
+	<key>Wait for the helper operation to finish before installing the update.</key>
+	<string>Wait for the helper operation to finish before installing the update.</string>
+	<key>Wakecup will quit after downloading.
+In Finder, drag the new version to Applications.</key>
+	<string>Wakecup will quit after downloading.
+In Finder, drag the new version to Applications.</string>
+	<key>Could not download version %@.</key>
+	<string>Could not download version %@.</string>
+	<key>Could not open the disk image for version %@.</key>
+	<string>Could not open the disk image for version %@.</string>
+	<key>Could not verify the update to version %@.</key>
+	<string>Could not verify the update to version %@.</string>
+	<key>The repository or a public release has not been published yet.</key>
+	<string>No public releases yet.</string>
 </dict>
 </plist>

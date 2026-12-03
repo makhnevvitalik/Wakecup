@@ -9,22 +9,19 @@ final class AboutContent {
     let contentStack = NSStackView()
     let taglineLabel = NSTextField(wrappingLabelWithString: "")
     let statusLabel = NSTextField(wrappingLabelWithString: "")
+    let installationLabel = NSTextField(wrappingLabelWithString: "")
     let updateButton: NSButton
-    let refreshButton: NSButton
     let releaseButton: NSButton
     let installButton: NSButton
     let licensesButton: NSButton
 
-    private let progressIndicator = NSProgressIndicator()
-    private let refreshIndicator = NSProgressIndicator()
-    private let checkActions = NSStackView()
-    private let releaseActions = NSStackView()
+    private let releaseCard = NSView()
+    private let releaseRow = NSStackView()
 
     init(name: String, icon: NSImage, tagline: String, copyright: String,
-         updateButton: NSButton, refreshButton: NSButton, releaseButton: NSButton, installButton: NSButton,
-         gitHubButton: NSButton, licensesButton: NSButton, statusIdentifier: String) {
+         updateButton: NSButton, releaseButton: NSButton, installButton: NSButton,
+         gitHubButton: NSButton, licensesButton: NSButton) {
         self.updateButton = updateButton
-        self.refreshButton = refreshButton
         self.releaseButton = releaseButton
         self.installButton = installButton
         self.licensesButton = licensesButton
@@ -65,21 +62,8 @@ final class AboutContent {
         licensesButton.contentTintColor = .linkColor
         licensesButton.font = AppStyle.Font.secondaryAction
 
-        for indicator in [progressIndicator, refreshIndicator] {
-            indicator.style = .spinning
-            indicator.controlSize = .small
-            indicator.isDisplayedWhenStopped = false
-            indicator.isHidden = true
-        }
-
-        checkActions.orientation = .horizontal
-        checkActions.alignment = .centerY
-        checkActions.spacing = AppStyle.AboutLayout.actionSpacing
-        checkActions.addArrangedSubview(updateButton)
-        checkActions.addArrangedSubview(progressIndicator)
-
         statusLabel.isSelectable = false
-        statusLabel.identifier = NSUserInterfaceItemIdentifier(statusIdentifier)
+        statusLabel.identifier = NSUserInterfaceItemIdentifier("WakecupUpdateStatus")
         statusLabel.font = AppStyle.Font.statusText
         statusLabel.preferredMaxLayoutWidth = contentWidth
         statusLabel.lineBreakMode = .byWordWrapping
@@ -87,48 +71,7 @@ final class AboutContent {
         statusLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: AppStyle.AboutLayout.statusHeight).isActive = true
         statusLabel.isHidden = true
 
-        releaseButton.identifier = NSUserInterfaceItemIdentifier("WakecupAvailableRelease")
-        releaseButton.isBordered = false
-        releaseButton.contentTintColor = .linkColor
-        releaseButton.font = AppStyle.Font.statusText
-        releaseButton.alignment = .left
-        releaseButton.cell?.lineBreakMode = .byTruncatingTail
-        releaseButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        releaseButton.heightAnchor.constraint(greaterThanOrEqualToConstant: AppStyle.AboutLayout.statusHeight).isActive = true
-
-        refreshButton.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
-        refreshButton.isBordered = false
-        refreshButton.contentTintColor = .secondaryLabelColor
-        refreshButton.identifier = NSUserInterfaceItemIdentifier("WakecupRefreshUpdate")
-        refreshButton.keyEquivalent = "\r"
-        refreshIndicator.identifier = NSUserInterfaceItemIdentifier("WakecupRefreshUpdateProgress")
-        let refreshSlot = NSView()
-        refreshSlot.widthAnchor.constraint(equalToConstant: 22).isActive = true
-        refreshSlot.heightAnchor.constraint(equalToConstant: 20).isActive = true
-        for indicatorOrButton in [refreshButton as NSView, refreshIndicator] {
-            indicatorOrButton.translatesAutoresizingMaskIntoConstraints = false
-            refreshSlot.addSubview(indicatorOrButton)
-            NSLayoutConstraint.activate([
-                indicatorOrButton.centerXAnchor.constraint(equalTo: refreshSlot.centerXAnchor),
-                indicatorOrButton.centerYAnchor.constraint(equalTo: refreshSlot.centerYAnchor)
-            ])
-        }
-        refreshButton.widthAnchor.constraint(equalTo: refreshSlot.widthAnchor).isActive = true
-        refreshButton.heightAnchor.constraint(equalTo: refreshSlot.heightAnchor).isActive = true
-
-        AppStyle.configureCompactButton(installButton)
-        installButton.identifier = NSUserInterfaceItemIdentifier("WakecupInstallUpdate")
-        installButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        installButton.isHidden = true
-
-        let releaseSpacer = NSView()
-        releaseSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        releaseActions.orientation = .horizontal
-        releaseActions.alignment = .centerY
-        releaseActions.spacing = 8
-        [releaseButton, releaseSpacer, refreshSlot, installButton].forEach(releaseActions.addArrangedSubview)
-        releaseActions.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
-        releaseActions.isHidden = true
+        configureReleaseCard(width: contentWidth)
 
         let name = AppStyle.makeAboutIdentityView(name: name,
                                              availableWidth: contentWidth - AppStyle.AboutLayout.iconSize
@@ -156,12 +99,13 @@ final class AboutContent {
         footer.spacing = 8
 
         footer.setCustomSpacing(14, after: licensesRow)
-        [header, taglineLabel, checkActions, releaseActions, statusLabel, footer].forEach(contentStack.addArrangedSubview)
+        [header, taglineLabel, updateButton, statusLabel, releaseCard, footer].forEach(contentStack.addArrangedSubview)
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
         contentStack.spacing = AppStyle.AboutLayout.contentSpacing
         contentStack.setCustomSpacing(12, after: taglineLabel)
-        contentStack.setCustomSpacing(AppStyle.AboutLayout.statusFooterSpacing, after: statusLabel)
+        contentStack.setCustomSpacing(12, after: statusLabel)
+        contentStack.setCustomSpacing(12, after: releaseCard)
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         windowContent.addSubview(contentStack)
         NSLayoutConstraint.activate([
@@ -174,24 +118,75 @@ final class AboutContent {
         ])
     }
 
-    func showUpdates(hasRelease: Bool, checking: Bool, installing: Bool, showsFeedback: Bool) {
-        checkActions.isHidden = hasRelease
-        releaseActions.isHidden = !hasRelease
-        updateButton.isHidden = hasRelease
-        updateButton.isEnabled = !checking
+    func showRelease(_ hasRelease: Bool, showingFeedback: Bool) {
+        let showCard = hasRelease || showingFeedback
+        releaseCard.isHidden = !showCard
+        releaseRow.isHidden = !hasRelease
         releaseButton.isHidden = !hasRelease
-        refreshButton.isHidden = !hasRelease || checking
-        refreshButton.isEnabled = !checking && !installing
-        setProgress(progressIndicator, visible: checking && !hasRelease)
-        setProgress(refreshIndicator, visible: checking && hasRelease)
-        contentStack.setCustomSpacing(showsFeedback ? 4 : 14, after: hasRelease ? releaseActions : checkActions)
+        contentStack.setCustomSpacing(statusLabel.isHidden ? (showCard ? 12 : 14) : 6, after: updateButton)
     }
 
-    private func setProgress(_ progress: NSProgressIndicator, visible: Bool) {
-        guard progress.isHidden == visible else { return }
-        progress.isHidden = !visible
-        if visible { progress.startAnimation(nil) }
-        else { progress.stopAnimation(nil) }
+    private func configureReleaseCard(width: CGFloat) {
+        let inset = AppStyle.AboutLayout.releaseCardInset
+        let innerWidth = width - 2 * inset
+        releaseButton.identifier = NSUserInterfaceItemIdentifier("WakecupAvailableRelease")
+        releaseButton.isBordered = false
+        releaseButton.contentTintColor = .linkColor
+        releaseButton.font = AppStyle.Font.statusText
+        releaseButton.alignment = .left
+        releaseButton.cell?.lineBreakMode = .byTruncatingTail
+        releaseButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        releaseButton.heightAnchor.constraint(greaterThanOrEqualToConstant: AppStyle.AboutLayout.statusHeight).isActive = true
+
+        AppStyle.configureCompactButton(installButton)
+        installButton.identifier = NSUserInterfaceItemIdentifier("WakecupInstallUpdate")
+        installButton.widthAnchor.constraint(equalToConstant: AppStyle.AboutLayout.installButtonWidth).isActive = true
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        [releaseButton, spacer, installButton].forEach(releaseRow.addArrangedSubview)
+        releaseRow.orientation = .horizontal
+        releaseRow.alignment = .centerY
+        releaseRow.spacing = 6
+
+        installationLabel.identifier = NSUserInterfaceItemIdentifier("WakecupInstallUpdateStatus")
+        installationLabel.isSelectable = false
+        installationLabel.font = AppStyle.Font.supportingText
+        installationLabel.preferredMaxLayoutWidth = innerWidth
+        installationLabel.lineBreakMode = .byWordWrapping
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: AppStyle.Font.supportingText)
+
+        let cardContent = NSStackView(views: [releaseRow, installationLabel])
+        cardContent.orientation = .vertical
+        cardContent.alignment = .leading
+        cardContent.spacing = AppStyle.AboutLayout.contentSpacing
+        cardContent.translatesAutoresizingMaskIntoConstraints = false
+
+        let outline = NSBox()
+        outline.boxType = .custom
+        outline.titlePosition = .noTitle
+        outline.fillColor = AppStyle.Color.cardBackground
+        outline.borderColor = .separatorColor
+        outline.borderWidth = 1
+        outline.cornerRadius = AppStyle.Layout.cardCornerRadius
+        outline.translatesAutoresizingMaskIntoConstraints = false
+        releaseCard.addSubview(outline)
+        releaseCard.addSubview(cardContent)
+        releaseCard.isHidden = true
+        NSLayoutConstraint.activate([
+            releaseCard.widthAnchor.constraint(equalToConstant: width),
+            outline.leadingAnchor.constraint(equalTo: releaseCard.leadingAnchor),
+            outline.trailingAnchor.constraint(equalTo: releaseCard.trailingAnchor),
+            outline.topAnchor.constraint(equalTo: releaseCard.topAnchor),
+            outline.bottomAnchor.constraint(equalTo: releaseCard.bottomAnchor),
+            cardContent.leadingAnchor.constraint(equalTo: releaseCard.leadingAnchor, constant: inset),
+            cardContent.trailingAnchor.constraint(equalTo: releaseCard.trailingAnchor, constant: -inset),
+            cardContent.topAnchor.constraint(equalTo: releaseCard.topAnchor, constant: inset),
+            cardContent.bottomAnchor.constraint(equalTo: releaseCard.bottomAnchor, constant: -inset),
+            releaseRow.widthAnchor.constraint(equalTo: cardContent.widthAnchor),
+            installationLabel.widthAnchor.constraint(equalTo: cardContent.widthAnchor),
+            installationLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: ceil(2 * lineHeight))
+        ])
     }
 
 }

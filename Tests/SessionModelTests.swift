@@ -678,9 +678,12 @@ import ServiceManagement
         let model = environment.model()
         model.editClosedLid(false)
         model.start()
-        try expect(model.phase == .active && !model.beginUpdateInstallation(), "Installation must not interrupt a session")
+        try expect(model.phase == .active && model.updateInstallationBlock == .session
+                   && !model.beginUpdateInstallation(), "Installation must explain and respect the active session")
         model.stop()
-        try expect(model.beginUpdateInstallation() && !model.beginUpdateInstallation(), "Only one installation may reserve the idle app")
+        try expect(model.updateInstallationBlock == nil
+                   && model.beginUpdateInstallation() && !model.beginUpdateInstallation(),
+                   "Only one installation may reserve the idle app")
         model.start()
         try expect(model.phase == .idle, "A session cannot start while the app is being replaced")
         model.endUpdateInstallation()

@@ -40,7 +40,9 @@ struct SessionOptionsView: View {
             }.frame(height: 24)
             shortcutRow
             if let issue = model.displayShortcutRegistrationError {
-                Text(issue.text(using: localized)).font(Font(AppStyle.Font.supportingText)).foregroundStyle(.red)
+                Text(issue.text(using: localized))
+                    .font(Font(AppStyle.Font.supportingText))
+                    .foregroundStyle(Color(nsColor: AppStyle.Color.error))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }.padding(.horizontal, AppStyle.Layout.cardInset).padding(.vertical, 10)

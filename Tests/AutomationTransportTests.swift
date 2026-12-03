@@ -15,7 +15,7 @@ struct AutomationTransportTests {
         precondition(String(decoding: encoded, as: UTF8.self).contains(#""modifiers":10"#))
         let cliShortcut = try AutomationCLI.parse(["set-shortcut", "F2", "control+command"])
         precondition(cliShortcut.shortcut?.current?.modifiers == 5)
-        try applicationLockSerializesSocketAndInstaller()
+        try automationSocketUsesApplicationInstanceLock()
         try missingReply()
         try mcpLifecycle()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("wc-" + String(UUID().uuidString.prefix(8)))
@@ -155,24 +155,24 @@ struct AutomationTransportTests {
         print("PASS: MCP handshake, tool discovery, validation and CLI duration parsing")
     }
 
-    private static func applicationLockSerializesSocketAndInstaller() throws {
+    private static func automationSocketUsesApplicationInstanceLock() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("wc-" + String(UUID().uuidString.prefix(8)))
         let path = directory.appendingPathComponent("control").path
         defer { try? FileManager.default.removeItem(at: directory) }
         try withExtendedLifetime(ApplicationInstanceLock(directory: directory.path)) {
             do {
-                _ = try AutomationSocket(path: path) { _ in preconditionFailure("The app cannot start during bundle replacement") }
-                preconditionFailure("The installer lock must block app startup")
+                _ = try AutomationSocket(path: path) { _ in preconditionFailure("A second instance cannot receive commands") }
+                preconditionFailure("An acquired instance lock must block app startup")
             } catch is ApplicationInstanceLock.AlreadyRunning {}
         }
         let server = try AutomationSocket(path: path) { _ in AutomationReply(outcome: .completed) }
         try withExtendedLifetime(server) {
             do {
                 _ = try ApplicationInstanceLock(directory: directory.path)
-                preconditionFailure("A running app must block bundle replacement")
+                preconditionFailure("A running app must hold the instance lock")
             } catch is ApplicationInstanceLock.AlreadyRunning {}
         }
-        print("PASS: app startup and bundle replacement share the instance lock")
+        print("PASS: the automation socket holds the app's single-instance lock")
     }
 
     private static func missingReply() throws {

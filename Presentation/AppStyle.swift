@@ -121,9 +121,10 @@ enum AppStyle {
         static let windowTopInset: CGFloat = 20
     }
 
-    enum HelperDialogLayout {
+    enum CompactDialogLayout {
         static let width: CGFloat = 560
         static let iconSize: CGFloat = 48
+        static let titleTopInset: CGFloat = 6
         static let maximumTextHeight: CGFloat = 300
         static let spacing: CGFloat = 16
         static let buttonSpacing: CGFloat = 8
@@ -136,15 +137,15 @@ enum AppStyle {
     }
 
     enum AboutLayout {
-        static let width: CGFloat = 400
+        static let width: CGFloat = 420
         static let iconSize: CGFloat = 56
         static let headerSpacing: CGFloat = 14
         static let versionSpacing: CGFloat = 4
         static let contentSpacing: CGFloat = 8
-        static let actionSpacing: CGFloat = 12
         static let statusHeight: CGFloat = 16
-        static let statusFooterSpacing: CGFloat = 6
-        static let updateButtonWidth: CGFloat = 170
+        static let updateButtonWidth: CGFloat = 180
+        static let installButtonWidth: CGFloat = 170
+        static let releaseCardInset: CGFloat = 12
         static let bottomInset: CGFloat = 16
     }
 
@@ -162,7 +163,12 @@ enum AppStyle {
         static let neutralAction = NSColor.labelColor
         static let neutralActionBorder = NSColor.separatorColor
         static let warning = NSColor.systemOrange
-        static let error = NSColor.systemRed
+        static let error = NSColor(name: "ErrorStatus") { appearance in
+            if appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua {
+                return NSColor(srgbRed: 1, green: 104 / 255, blue: 109 / 255, alpha: 1)
+            }
+            return NSColor(srgbRed: 185 / 255, green: 28 / 255, blue: 44 / 255, alpha: 1)
+        }
         static let success = NSColor(name: "SuccessStatus") { appearance in
             if appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua {
                 return NSColor(calibratedRed: 0.44, green: 0.79, blue: 0.55, alpha: 1)

@@ -37,7 +37,7 @@ import SwiftUI
         let updates = UpdateChecker(currentVersion: { "1.0.0" }) { request, completion in
             UpdateFixtureTask {
                 let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)
-                completion(Data(#"{"tag_name":"1.1.0"}"#.utf8), response, nil)
+                completion(Data(#"{"tag_name":"v1.1.0"}"#.utf8), response, nil)
             }
         }
         let root = StatusFixture(model: model, updates: updates)
@@ -93,7 +93,7 @@ import SwiftUI
 
         updates.check()
         let activeWithUpdate = try render("active-with-update")
-        guard case .finished(.updateAvailable) = updates.state else {
+        guard updates.availableRelease != nil else {
             throw WakecupError(message: "The update link fixture must report a newer release")
         }
         try expect(activeWithUpdate == activeWithoutUpdate, "Active status must take priority over the update link")

@@ -101,7 +101,7 @@ import SwiftUI
         let blankClick = NSEvent.mouseEvent(with: .leftMouseDown, location: blankPoint, modifierFlags: [],
             timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
         window.sendEvent(blankClick); settle()
-        try expect(field.currentEditor() == nil && !model.durationInputIsValid && field.textColor == .systemRed,
+        try expect(field.currentEditor() == nil && !model.durationInputIsValid && field.textColor == AppStyle.Color.error,
                    "Clicking outside an unfinished time must end editing and show validation")
         window.makeFirstResponder(nil)
         model.selectEndTimePreset(180); settle()

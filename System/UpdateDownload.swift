@@ -1,4 +1,5 @@
 import CoreServices
+import Darwin
 import Foundation
 
 enum UpdateDownload {
@@ -17,15 +18,36 @@ enum UpdateDownload {
         }
     }
 
-    static func makeSession() -> URLSession {
+    static func prepare(releaseTag: String, installedBundle: Bundle) async throws -> DiskImage {
+        guard geteuid() != 0, let identity = UpdatePackage.Identity(bundle: installedBundle),
+              AppVersion(releaseTag: releaseTag) != nil else {
+            throw UpdatePackage.Failure.invalidApplication
+        }
+        let key = try UpdatePackage.signingKey(at: installedBundle.bundleURL.resolvingSymlinksInPath())
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let manifestURL = UpdatePackage.assetURL(tag: releaseTag, name: UpdatePackage.manifestName)
+        let (stream, response) = try await session.bytes(from: manifestURL)
+        try validate(response)
+        var envelope = Data()
+        for try await byte in stream {
+            guard envelope.count < UpdatePackage.manifestLimit else { throw UpdatePackage.Failure.invalidManifest }
+            envelope.append(byte)
+        }
+        let package = try UpdatePackage.verified(envelope, key: key, releaseTag: releaseTag, installed: identity)
+        return try await diskImage(for: package, using: session)
+    }
+
+    private static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 120
         return URLSession(configuration: configuration)
     }
 
-    static func diskImage(for package: UpdatePackage, using session: URLSession) async throws -> DiskImage {
-        let source = UpdatePackage.assetURL(tag: package.releaseTag, name: package.name(extension: "dmg"))
+    private static func diskImage(for package: UpdatePackage, using session: URLSession) async throws -> DiskImage {
+        let name = UpdatePackage.diskImageName(version: package.version)
+        let source = UpdatePackage.assetURL(tag: package.releaseTag, name: name)
         let file = try await asset(package.dmg, at: source, using: session)
         defer { try? FileManager.default.removeItem(at: file) }
         let downloads = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask,
@@ -33,7 +55,7 @@ enum UpdateDownload {
         let folder = downloads.appendingPathComponent("Wakecup-\(package.version)-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
-        let image = folder.appendingPathComponent(package.name(extension: "dmg"))
+        let image = folder.appendingPathComponent(name)
         do {
             try FileManager.default.moveItem(at: file, to: image)
             try quarantine(image, source: source)
@@ -60,8 +82,8 @@ enum UpdateDownload {
         }
     }
 
-    static func asset(_ asset: UpdatePackage.Asset, at source: URL,
-                      using session: URLSession) async throws -> URL {
+    private static func asset(_ asset: UpdatePackage.Asset, at source: URL,
+                              using session: URLSession) async throws -> URL {
         let (file, response) = try await session.download(from: source, delegate: DownloadLimit(asset.bytes))
         do {
             try validate(response)
@@ -73,7 +95,7 @@ enum UpdateDownload {
         }
     }
 
-    static func validate(_ response: URLResponse) throws {
+    private static func validate(_ response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               let url = http.url, url.scheme == "https", let host = url.host?.lowercased(),
               host == "github.com" || host.hasSuffix(".githubusercontent.com") else {

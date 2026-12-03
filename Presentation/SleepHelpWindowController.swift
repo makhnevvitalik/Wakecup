@@ -57,7 +57,8 @@ private struct SleepHelpView: View {
                                 .font(Font(AppStyle.Font.secondaryAction)).buttonStyle(.link)
                             if feedback.openFailed {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(localized("Could not open the guide separately.")).foregroundStyle(.red)
+                                    Text(localized("Could not open the guide separately."))
+                                        .foregroundStyle(Color(nsColor: AppStyle.Color.error))
                                     Text(localized("Select and copy the guide text before quitting Wakecup."))
                                         .foregroundStyle(.secondary)
                                 }.font(Font(AppStyle.Font.supportingText))

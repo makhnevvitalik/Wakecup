@@ -90,7 +90,7 @@ swiftc "$project_root/Core/AppLanguage.swift" "$project_root/Application/AppLoca
 swiftc "$project_root/Core/SessionMessage.swift" "$project_root/Tests/SessionMessageTests.swift" \
   -o "$project_root/.build/message-tests" -module-cache-path "$project_root/.build/module-cache"
 "$project_root/.build/message-tests"
-swiftc "$project_root/Core/AppVersion.swift" "$project_root/Application/UpdateChecker.swift" \
+swiftc "$project_root/Core/AppVersion.swift" "$project_root/System/UpdatePackage.swift" "$project_root/Application/UpdateChecker.swift" \
   "$project_root/Tests/UpdateTests.swift" -o "$project_root/.build/update-tests" \
   -module-cache-path "$project_root/.build/module-cache"
 "$project_root/.build/update-tests"

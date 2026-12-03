@@ -303,12 +303,15 @@ final class SessionModel: ObservableObject {
     }
     var busy: Bool { hasRunningSession || display.isReturningControl }
     @Published private(set) var installingUpdate = false
-    var canInstallUpdate: Bool {
-        !installingUpdate && !busy && !needsRecovery && !needsBrightnessRecovery && !display.transitioning && !helper.working
+    var updateInstallationBlock: UpdateInstallationBlock? {
+        if busy || display.transitioning { return .session }
+        if needsRecovery || needsBrightnessRecovery { return .recovery }
+        if helper.working { return .helper }
+        return nil
     }
 
     func beginUpdateInstallation() -> Bool {
-        guard canInstallUpdate else { return false }
+        guard !installingUpdate, updateInstallationBlock == nil else { return false }
         installingUpdate = true
         return true
     }

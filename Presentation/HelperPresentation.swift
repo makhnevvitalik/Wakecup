@@ -6,7 +6,7 @@ final class HelperPresentation {
     private let activate: () -> Void
     private let settingsOwner: () -> NSWindow?
     private let presentSettings: (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void
-    private var explanation: HelperSettingsDialog?
+    private var explanation: CompactAlertDialog?
     private var returnFromExplanation: (() -> Void)?
     private let failure = ModelessAlert()
     private var helperObservation: AnyCancellable?
@@ -14,7 +14,7 @@ final class HelperPresentation {
 
     init(activate: @escaping () -> Void = { NSApp.activate(ignoringOtherApps: true) },
          settingsOwner: @escaping () -> NSWindow?,
-         presentSettings: @escaping (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void = HelperSettingsDialog.present) {
+         presentSettings: @escaping (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void = CompactAlertDialog.present) {
         self.activate = activate
         self.settingsOwner = settingsOwner
         self.presentSettings = presentSettings
@@ -53,7 +53,7 @@ final class HelperPresentation {
         case let .explanation(returningTo):
             if let returningTo { returnFromExplanation = returningTo }
             if explanation?.window.isVisible != true {
-                let dialog = HelperSettingsDialog(alert: alert, informational: true) { [weak self] _ in
+                let dialog = CompactAlertDialog(alert: alert, firstButtonIsDefault: false) { [weak self] _ in
                     let returnToSource = self?.returnFromExplanation
                     self?.returnFromExplanation = nil
                     returnToSource?()

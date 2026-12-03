@@ -4,20 +4,31 @@ import SwiftUI
 
 @MainActor
 final class AboutWindowController: NSObject, NSWindowDelegate {
+    private enum ManualCheck {
+        case idle
+        case checking(UUID)
+        case finished(UpdateCheckResult)
+
+        var isChecking: Bool {
+            if case .checking = self { return true }
+            return false
+        }
+    }
+
     private var window: NSWindow?
     private var returnToSource: (() -> Void)?
     private var licenseWindow: NSWindow?
     private let updates: UpdateChecker
-    private let installer: UpdateInstallationActions?
+    private let installer: UpdateInstallationActions
     private var installationObserver: AnyCancellable?
     private let openURL: (URL) -> Void
     private var languageObserver: AnyCancellable?
     private var updateObserver: AnyCancellable?
     private var content: AboutContent?
-    private var manualState: UpdateChecker.State = .idle
-    private var manualRequest: UUID?
+    private var displayedRelease: AvailableRelease?
+    private var manualCheck: ManualCheck = .idle
 
-    init(updates: UpdateChecker, installer: UpdateInstallationActions? = nil,
+    init(updates: UpdateChecker, installer: UpdateInstallationActions,
          openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }) {
         self.updates = updates
         self.installer = installer
@@ -28,12 +39,16 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
         }
         updateObserver = self.updates.$availableRelease.dropFirst().sink { [weak self] _ in
             guard let self else { return }
-            if case .finished = self.manualState { self.manualState = .idle }
+            if case .finished = self.manualCheck { self.manualCheck = .idle }
             DispatchQueue.main.async { [weak self] in self?.refreshPresentation() }
         }
-        installationObserver = installer?.changes.sink { [weak self] _ in
-            guard let self, self.window?.isVisible == true else { return }
-            self.refreshPresentation()
+        installationObserver = installer.changes.sink { [weak self] _ in
+            guard let self else { return }
+            if self.window?.isVisible == true {
+                self.refreshPresentation()
+            } else {
+                self.installer.clearFailure()
+            }
         }
     }
 
@@ -48,9 +63,8 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        manualRequest = nil
-        manualState = .idle
-        installer?.clearFailure()
+        manualCheck = .idle
+        installer.clearFailure()
         guard let returnToSource else { return }
         self.returnToSource = nil
         DispatchQueue.main.async { [weak self] in
@@ -65,37 +79,27 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
         guard let content else { return }
         content.taglineLabel.stringValue = localized("AI works. Your Mac stays wide awake.")
         content.licensesButton.title = localized("License…")
-        let checking = manualState == .checking
-        let checkTitle = localized("Check for Updates")
-        content.updateButton.title = checking ? localized("Checking…") : checkTitle
-        content.refreshButton.toolTip = checkTitle
-        content.refreshButton.setAccessibilityLabel(checkTitle)
+        let checking = manualCheck.isChecking
 
-        let release = updates.availableRelease
+        let installation = installer.state
+        let downloadingRelease = installation.downloadingRelease
+        let downloading = downloadingRelease != nil
+        let release = downloadingRelease ?? updates.availableRelease
+        displayedRelease = release
         let releaseTitle = release.map { localizedFormat("%@ is available", $0.tag) }
         content.releaseButton.title = releaseTitle.map { $0 + " ↗" } ?? ""
         content.releaseButton.toolTip = releaseTitle
         content.releaseButton.setAccessibilityLabel(releaseTitle)
         content.releaseButton.setAccessibilityHelp(localized("View Release"))
 
-        let installation = installer?.state(for: release) ?? .unavailable
-        let manualFeedback = self.manualFeedback
-        let installationFeedback = renderInstallation(installation, checking: checking,
-                                                      button: content.installButton)
-        let feedback = installation == .working ? nil : installationFeedback ?? manualFeedback
-        content.statusLabel.stringValue = feedback?.text ?? ""
-        content.statusLabel.toolTip = feedback?.text
-        content.statusLabel.textColor = feedback?.color ?? .secondaryLabelColor
-        content.statusLabel.isHidden = feedback == nil
-        let firstResponder = window?.firstResponder
-        content.showUpdates(hasRelease: release != nil, checking: checking, installing: installation == .working,
-                            showsFeedback: feedback != nil)
+        content.updateButton.title = checking ? localized("Checking…") : localized("Check for Updates")
+        content.updateButton.isEnabled = !checking && !downloading
+        show(manualFeedback, in: content.statusLabel)
+        let canInstall = release?.canInstall == true
+        let feedback = renderInstallation(installation, canInstall: canInstall, button: content.installButton)
+        show(feedback, in: content.installationLabel)
+        content.showRelease(release != nil, showingFeedback: feedback != nil)
         if let window {
-            if release != nil && firstResponder === content.updateButton && content.refreshButton.isEnabled {
-                window.makeFirstResponder(content.refreshButton)
-            } else if release == nil && firstResponder === content.refreshButton && content.updateButton.isEnabled {
-                window.makeFirstResponder(content.updateButton)
-            }
             AppStyle.sizeAboutWindow(window, to: content.contentStack)
         }
     }
@@ -105,44 +109,50 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
         let color: NSColor
     }
 
-    private func renderInstallation(_ state: UpdateInstallationState, checking: Bool, button: NSButton) -> Feedback? {
-        button.isHidden = state == .unavailable
-        button.toolTip = nil
-        switch state {
-        case .unavailable:
-            button.title = ""
-            button.isEnabled = false
-            return nil
-        case .working:
-            button.title = localized("Downloading…")
-            button.isEnabled = false
-            return nil
-        case .ready, .opened, .failed:
-            button.title = localized("Download DMG")
-            button.toolTip = localized("Download and open DMG")
-            button.isEnabled = installer?.canStart == true
+    private func show(_ feedback: Feedback?, in label: NSTextField) {
+        label.stringValue = feedback?.text ?? ""
+        label.toolTip = feedback?.text
+        label.textColor = feedback?.color ?? .secondaryLabelColor
+        label.isHidden = feedback == nil
+    }
+
+    private func renderInstallation(_ state: UpdateInstallationState, canInstall: Bool, button: NSButton) -> Feedback? {
+        let blocker = installer.blocker
+        let downloading = state.downloadingRelease != nil
+        button.isHidden = !canInstall
+        button.title = downloading ? localized("Downloading…") : localized("Download and Install…")
+        button.isEnabled = canInstall && !downloading && blocker == nil
+        button.toolTip = button.isEnabled ? localized("Download and open the DMG, then quit Wakecup.") : nil
+        if canInstall, !downloading, let blocker {
+            return Feedback(text: installationBlockMessage(blocker), color: AppStyle.Color.stateDetailText)
         }
-        if !button.isEnabled {
-            return Feedback(text: localized("Stop Wakecup and restore normal sleep and brightness before updating."),
-                            color: AppStyle.Color.stateDetailText)
+        if case let .failed(failure) = state {
+            let version = String(failure.releaseTag.dropFirst())
+            let message: String
+            switch failure.reason {
+            case .verification: message = localizedFormat("Could not verify the update to version %@.", version)
+            case .download: message = localizedFormat("Could not download version %@.", version)
+            case .openDiskImage: message = localizedFormat("Could not open the disk image for version %@.", version)
+            }
+            return Feedback(text: message, color: AppStyle.Color.error)
         }
-        guard !checking else { return nil }
-        switch state {
-        case .opened:
-            return Feedback(text: localized("Quit Wakecup, move the new version to Applications, then open it. See Installation in the DMG for help with macOS warnings."),
-                            color: AppStyle.Color.stateDetailText)
-        case .failed(.verification):
-            return Feedback(text: localized("Could not verify the update. Try checking for updates again."), color: .systemRed)
-        case .failed(.diskImage):
-            return Feedback(text: localized("Could not download or open the DMG."), color: .systemRed)
-        default:
-            return nil
+        guard canInstall else { return nil }
+        return Feedback(text: localized("Wakecup will quit after downloading.\nIn Finder, drag the new version to Applications."),
+                        color: AppStyle.Color.stateDetailText)
+    }
+
+    private func installationBlockMessage(_ blocker: UpdateInstallationBlock) -> String {
+        switch blocker {
+        case .session: localized("End your Wakecup session to install the update.")
+        case .recovery: localized("Restore normal sleep and brightness before installing the update.")
+        case .helper: localized("Wait for the helper operation to finish before installing the update.")
         }
     }
 
     @objc private func installUpdate() {
-        guard let release = updates.availableRelease else { return }
-        installer?.install(release)
+        guard let release = displayedRelease, installer.install(release) else { return }
+        manualCheck = .idle
+        refreshPresentation()
     }
 
     @objc private func openGitHub() {
@@ -152,7 +162,7 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc private func openRelease() {
-        guard let release = updates.availableRelease else { return }
+        guard let release = displayedRelease else { return }
         openURL(release.url)
     }
 
@@ -174,16 +184,15 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
     private func makeAboutWindow() -> NSWindow {
         let updateButton = NSButton(title: localized("Check for Updates"), target: self,
                                     action: #selector(updateButtonPressed))
-        let refreshButton = NSButton(title: "", target: self, action: #selector(updateButtonPressed))
         let licensesButton = NSButton(title: localized("License…"), target: self, action: #selector(showLicenses))
         let releaseButton = NSButton(title: "", target: self, action: #selector(openRelease))
         let installButton = NSButton(title: "", target: self, action: #selector(installUpdate))
         let content = AboutContent(name: "Wakecup", icon: WakecupBrand.appIcon,
             tagline: localized("AI works. Your Mac stays wide awake."),
-            copyright: copyrightText, updateButton: updateButton, refreshButton: refreshButton,
+            copyright: copyrightText, updateButton: updateButton,
             releaseButton: releaseButton, installButton: installButton,
             gitHubButton: NSButton(title: "GitHub ↗", target: self, action: #selector(openGitHub)),
-            licensesButton: licensesButton, statusIdentifier: "WakecupUpdateStatus")
+            licensesButton: licensesButton)
         self.content = content
 
         let window = AppStyle.InformationWindow(
@@ -209,31 +218,27 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc private func updateButtonPressed() {
-        guard manualRequest == nil else { return }
-        if case .failed(.verification) = installer?.state(for: updates.availableRelease) {
-            installer?.clearFailure()
-        }
+        guard !manualCheck.isChecking, installer.state.downloadingRelease == nil else { return }
+        installer.clearFailure()
         let request = UUID()
-        manualRequest = request
-        manualState = .checking
+        manualCheck = .checking(request)
         refreshPresentation()
         updates.check { [weak self] result in
-            guard let self, self.manualRequest == request else { return }
-            self.manualRequest = nil
-            self.manualState = .finished(result)
+            guard let self, case let .checking(activeRequest) = self.manualCheck, activeRequest == request else { return }
+            self.manualCheck = .finished(result)
             self.refreshPresentation()
         }
     }
 
     private var manualFeedback: Feedback? {
-        switch manualState {
+        switch manualCheck {
         case .finished(.upToDate):
             return Feedback(text: localized("You’re up to date."), color: AppStyle.Color.success)
         case .finished(.notPublished):
             return Feedback(text: localized("The repository or a public release has not been published yet."),
                             color: .secondaryLabelColor)
         case .finished(.failure):
-            return Feedback(text: localized("Could not check for updates"), color: .systemRed)
+            return Feedback(text: localized("Could not check for updates"), color: AppStyle.Color.error)
         case .idle, .checking, .finished(.updateAvailable):
             return nil
         }
