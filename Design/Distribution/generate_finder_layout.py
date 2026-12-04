@@ -9,15 +9,19 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from unicodedata import normalize
 
-WIDTH, HEIGHT = 620, 568
+WIDTH, HEIGHT = 620, 578
 ARROW = [(267, 90), (346, 90), (329, 73), (346, 90), (329, 107)]
 SECURITY_LINK = "Open Security.inetloc"
-ICONS = {
+BACKGROUND = ".background.tiff"
+BOTTOM_ROW_Y = 406
+ICON_LOCATIONS = {
     "Wakecup.app": (166, 90),
     "Applications": (450, 90),
     "Open Wakecup": (166, 242),
     SECURITY_LINK: (450, 242),
-    "Installation — Установка.html": (450, 396),
+    "Installation — Установка.html": (166, BOTTOM_ROW_Y),
+    # Align the artwork with the guide when Finder shows hidden files.
+    BACKGROUND: (450, BOTTOM_ROW_Y),
 }
 CAPTIONS = (
     (310, 151, "1. Drag Wakecup to Applications\nChoose Replace if asked."),
@@ -98,15 +102,16 @@ def fingerprints(volume):
     return {
         "generator": sha256(Path(__file__).read_bytes()).hexdigest(),
         ".DS_Store": sha256((volume / ".DS_Store").read_bytes()).hexdigest(),
-        ".background.tiff": sha256((volume / ".background.tiff").read_bytes()).hexdigest(),
+        BACKGROUND: sha256((volume / BACKGROUND).read_bytes()).hexdigest(),
     }
 
 
 def verify_layout(volume):
-    filenames = {normalize("NFC", entry.name) for entry in volume.iterdir() if not entry.name.startswith(".")}
-    if filenames != set(ICONS):
-        missing = ", ".join(sorted(set(ICONS) - filenames)) or "none"
-        extra = ", ".join(sorted(filenames - set(ICONS))) or "none"
+    expected = set(ICON_LOCATIONS) | {".DS_Store"}
+    filenames = {normalize("NFC", entry.name) for entry in volume.iterdir()}
+    if filenames != expected:
+        missing = ", ".join(sorted(expected - filenames)) or "none"
+        extra = ", ".join(sorted(filenames - expected)) or "none"
         raise SystemExit(f"Unexpected Finder items (missing: {missing}, extra: {extra})")
     metadata = Path(__file__).with_name("FinderLayout.json")
     try:
@@ -135,14 +140,14 @@ def regenerate_layout():
             "size": "64m",
             "files": [str(make_security_link(root))],
             "background": str(background),
-            "hide": [".background.tiff"],
+            "hide": [BACKGROUND],
             "hide_extensions": [SECURITY_LINK],
             "window_rect": ((120, 120), (WIDTH, HEIGHT)),
             "show_icon_preview": False,
             "icon_size": 76,
             "text_size": 12,
             # Match the decomposed filenames on the HFS+ release volume.
-            "icon_locations": {normalize("NFD", name): position for name, position in ICONS.items()},
+            "icon_locations": {normalize("NFD", name): position for name, position in ICON_LOCATIONS.items()},
         })
         mounted = root / "mounted"
         mounted.mkdir()
@@ -150,7 +155,7 @@ def regenerate_layout():
                         "-mountpoint", mounted, template], check=True)
         try:
             with DSStore.open(str(mounted / ".DS_Store"), "r") as store:
-                for name, position in ICONS.items():
+                for name, position in ICON_LOCATIONS.items():
                     if store[normalize("NFD", name)]["Iloc"] != position:
                         raise ValueError(f"Incorrect Finder position for {name}")
             metadata = fingerprints(mounted)

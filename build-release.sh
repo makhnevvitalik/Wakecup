@@ -59,11 +59,17 @@ if ! /usr/bin/cmp -s "$project_root/Design/Distribution/Security Settings.inetlo
   print -u2 'Regenerate FinderLayout.dmg after changing the Security shortcut'
   exit 1
 fi
-python3 "$project_root/Design/Distribution/generate_finder_layout.py" --verify-mounted "$dmg_mount"
+# A writable packaging volume can accumulate macOS file-system event logs.
+/bin/rm -rf "$dmg_mount/.fseventsd"
 /usr/bin/hdiutil detach -quiet "$dmg_mount"
 dmg_mount=''
 /usr/bin/hdiutil convert -quiet "$writable_image" -format UDZO -o "$stage/$stem.dmg"
 /usr/bin/hdiutil verify -quiet "$stage/$stem.dmg"
+/usr/bin/hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$stage/dmg" "$stage/$stem.dmg"
+dmg_mount="$stage/dmg"
+python3 "$project_root/Design/Distribution/generate_finder_layout.py" --verify-mounted "$dmg_mount"
+/usr/bin/hdiutil detach -quiet "$dmg_mount"
+dmg_mount=''
 
 # Promote only after both architectures and both packages passed verification.
 release=$(/usr/bin/mktemp -d "$release_dir/Wakecup-$version-$build-XXXXXXXX")
