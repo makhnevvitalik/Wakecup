@@ -137,7 +137,7 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
             return Feedback(text: message, color: AppStyle.Color.error)
         }
         guard canInstall else { return nil }
-        return Feedback(text: localized("Wakecup will quit after downloading.\nIn Finder, drag the new version to Applications."),
+        return Feedback(text: localized("After downloading the DMG file, Wakecup will open it and quit. Follow the instructions in the window that opens."),
                         color: AppStyle.Color.stateDetailText)
     }
 

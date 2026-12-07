@@ -50,9 +50,8 @@ enum UpdateDownload {
         let source = UpdatePackage.assetURL(tag: package.releaseTag, name: name)
         let file = try await asset(package.dmg, at: source, using: session)
         defer { try? FileManager.default.removeItem(at: file) }
-        let downloads = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask,
-                                                    appropriateFor: nil, create: true)
-        let folder = downloads.appendingPathComponent("Wakecup-\(package.version)-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Wakecup-\(package.version)-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         let image = folder.appendingPathComponent(name)

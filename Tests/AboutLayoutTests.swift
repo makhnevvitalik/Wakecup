@@ -73,7 +73,7 @@ import Combine
         let checkError = localized("Could not check for updates")
         let earlyDownloadError = localizedFormat("Could not download version %@.", "2.0.0")
         let earlyDownloadFailure = UpdateInstallationState.failed(.init(releaseTag: "v2.0.0", reason: .download))
-        let installHelp = localized("Wakecup will quit after downloading.\nIn Finder, drag the new version to Applications.")
+        let installHelp = localized("After downloading the DMG file, Wakecup will open it and quit. Follow the instructions in the window that opens.")
         let releaseURL = URL(string: "https://github.com/makhnevvitalik/Wakecup/releases/tag/v2.0.0")!
 
         func answer(tag: String, hasDiskImage: Bool = false) {

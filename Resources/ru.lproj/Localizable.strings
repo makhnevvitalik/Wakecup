@@ -1066,10 +1066,8 @@ Wakecup не меняет таймеры сна, выключения экран
 	<string>Восстановите сон и подсветку, чтобы установить обновление.</string>
 	<key>Wait for the helper operation to finish before installing the update.</key>
 	<string>Дождитесь завершения операции помощника, чтобы установить обновление.</string>
-	<key>Wakecup will quit after downloading.
-In Finder, drag the new version to Applications.</key>
-	<string>После скачивания Wakecup закроется.
-В Finder перетащите новую версию в «Программы».</string>
+	<key>After downloading the DMG file, Wakecup will open it and quit. Follow the instructions in the window that opens.</key>
+	<string>После скачивания DMG-файла Wakecup откроет его и завершит работу. Следуйте инструкции в открывшемся окне.</string>
 	<key>Could not download version %@.</key>
 	<string>Не удалось скачать версию %@.</string>
 	<key>Could not open the disk image for version %@.</key>

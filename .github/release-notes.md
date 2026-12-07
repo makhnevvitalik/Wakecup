@@ -1,13 +1,13 @@
 ## English
 
-- The installation window now has even spacing between steps. The installation guide sits below **Open Wakecup**.
-- The disk image no longer includes a macOS file-system event log from packaging.
+- Wakecup now saves update disk images in a temporary folder, keeping Downloads clear.
+- Clarified how to finish installing an update from Finder.
 
 Requires macOS 14 or later. The universal DMG and ZIP support Apple Silicon and Intel. See the [user guide](https://github.com/makhnevvitalik/Wakecup#english).
 
 ## Русский
 
-- В окне установки выровнены отступы между шагами. Инструкция находится под ярлыком **Open Wakecup**.
-- В образ больше не попадает служебный журнал macOS, который создавался при сборке.
+- Wakecup теперь сохраняет образы обновлений во временной папке. Они больше не занимают место в «Загрузках».
+- Уточнена подсказка о том, как завершить установку обновления в Finder.
 
 Нужна macOS 14 или новее. Универсальные DMG и ZIP подходят для Apple Silicon и Intel. Подробнее в [инструкции](https://github.com/makhnevvitalik/Wakecup#русский).
