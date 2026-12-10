@@ -21,16 +21,59 @@ final class WakecupPanel: NSPanel {
         return menu
     }()
 
+    private static let timeClickMovementTolerance: CGFloat = 3
+    private var pendingTimeClick: (location: NSPoint, select: () -> Void)?
+
+    private var editingTextField: NSTextField? {
+        guard let editor = firstResponder as? NSTextView, editor.isFieldEditor,
+              let field = editor.delegate as? NSTextField, field.currentEditor() === editor else { return nil }
+        return field
+    }
+
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .leftMouseDown || event.type == .rightMouseDown,
-           let editor = firstResponder as? NSTextView, editor.isFieldEditor,
-           let field = editor.delegate as? NSTextField, field.currentEditor() === editor,
-           !field.convert(field.bounds, to: nil).contains(event.locationInWindow) {
-            makeFirstResponder(nil)
+        if event.type == .leftMouseUp {
+            let selectTime = pendingTimeClick?.select
+            pendingTimeClick = nil
+            super.sendEvent(event)
+            selectTime?()
+            return
+        }
+        if event.type == .leftMouseDragged, let click = pendingTimeClick {
+            let location = event.locationInWindow
+            if hypot(location.x - click.location.x, location.y - click.location.y) > Self.timeClickMovementTolerance {
+                pendingTimeClick = nil
+            }
+        }
+        let isLeftClick = event.type == .leftMouseDown
+        guard isLeftClick || event.type == .rightMouseDown else {
+            super.sendEvent(event)
+            return
+        }
+        pendingTimeClick = nil
+        let location = event.locationInWindow
+        if let field = editingTextField,
+           !field.convert(field.bounds, to: nil).contains(location) {
+            let timeField = field.superview as? StopTimeFieldView
+            if !isLeftClick || timeField?.stepperContains(location) != true {
+                makeFirstResponder(nil)
+            }
         }
         let previous = firstResponder
+        let previousSelection = (previous as? NSTextView)?.selectedRange()
         super.sendEvent(event)
         AppStyle.clearUnchangedFocus(in: self, after: event, previous: previous)
+        if isLeftClick, event.clickCount == 1, !event.modifierFlags.contains(.shift),
+           let field = editingTextField, let timeField = field.superview as? StopTimeFieldView,
+           field.convert(field.bounds, to: nil).contains(location), let editor = firstResponder as? NSTextView {
+            let selection = editor === previous ? previousSelection : nil
+            let selectTime = { [weak self, weak editor, weak timeField] in
+                guard let editor, self?.firstResponder === editor else { return }
+                timeField?.selectClickedSegment(in: editor, at: location, previousSelection: selection)
+            }
+            pendingTimeClick = (location, selectTime)
+            // Some AppKit editors consume mouse-up during their own click tracking.
+            if NSEvent.pressedMouseButtons & 1 == 0 { selectTime() }
+        }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

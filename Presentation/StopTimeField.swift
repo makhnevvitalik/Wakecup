@@ -141,6 +141,45 @@ final class StopTimeFieldView: NSView, NSTextFieldDelegate {
                                width: stepSize.width, height: stepSize.height)
     }
 
+    func stepperContains(_ locationInWindow: NSPoint) -> Bool {
+        stepper.convert(stepper.bounds, to: nil).contains(locationInWindow)
+    }
+
+    func selectClickedSegment(in editor: NSTextView, at locationInWindow: NSPoint, previousSelection: NSRange?) {
+        let selection = editor.selectedRange()
+        // AppKit can select the complete value when the field first takes focus.
+        let initialSelection = previousSelection == nil && selection.length == editor.string.utf16.count
+        guard selection.length == 0 || selection == previousSelection || initialSelection else { return }
+        let point = editor.convert(locationInWindow, from: nil)
+        let caret = NSRange(location: editor.characterIndexForInsertion(at: point), length: 0)
+        if let segment = segment(in: editor.string, at: caret) {
+            field.focusRingType = .none
+            select(segment, in: editor)
+        }
+    }
+
+    private func separator(in text: String) -> NSRange? {
+        guard let range = clock.input(text)?.separatorRange else { return nil }
+        let separator = NSRange(range, in: text)
+        return separator.location > 0 && NSMaxRange(separator) < text.utf16.count ? separator : nil
+    }
+
+    private func segment(in text: String, at selection: NSRange) -> StopTimeInput.Segment? {
+        guard let separator = separator(in: text) else { return nil }
+        if NSMaxRange(selection) <= separator.location { return .hours }
+        if selection.location >= NSMaxRange(separator) { return .minutes }
+        return nil
+    }
+
+    private func select(_ segment: StopTimeInput.Segment, in editor: NSTextView) {
+        guard let separator = separator(in: editor.string) else { return }
+        let range = switch segment {
+        case .hours: NSRange(location: 0, length: separator.location)
+        case .minutes: NSRange(location: NSMaxRange(separator), length: editor.string.utf16.count - NSMaxRange(separator))
+        }
+        editor.setSelectedRange(range)
+    }
+
     private func syncPeriod(for time: EndTimeSelection.ClockTime) {
         period.selectItem(at: time.hour < 12 ? 0 : 1)
     }
@@ -155,7 +194,11 @@ final class StopTimeFieldView: NSView, NSTextFieldDelegate {
     }
     func controlTextDidChange(_ notification: Notification) { textEdited = true; commit(final: false) }
     func controlTextDidEndEditing(_ notification: Notification) {
-        defer { textEdited = false; editingChanged(false) }
+        defer {
+            field.focusRingType = .default
+            textEdited = false
+            editingChanged(false)
+        }
         if textEdited { commit(final: true) }
     }
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -199,12 +242,15 @@ final class StopTimeFieldView: NSView, NSTextFieldDelegate {
     }
     private func adjust(increasing: Bool) {
         guard field.isEnabled else { return }
-        window?.makeFirstResponder(nil)
+        let editor = field.currentEditor() as? NSTextView
+        let segment = editor.flatMap { self.segment(in: $0.string, at: $0.selectedRange()) }
+            ?? StopTimeInput.Segment.minutes
+        if textEdited { commit(final: true) }
         let next: Date?
         if let unresolvedTime {
-            next = clock.steppedDate(from: unresolvedTime, on: day, increasing: increasing)
+            next = clock.steppedDate(from: unresolvedTime, on: day, increasing: increasing, segment: segment)
         } else if let date {
-            next = clock.steppedDate(from: date, on: day, increasing: increasing)
+            next = clock.steppedDate(from: date, on: day, increasing: increasing, segment: segment)
         } else {
             next = EndTimeSelection.firstSelectableMinute(from: now, calendar: calendar)
         }
@@ -213,8 +259,15 @@ final class StopTimeFieldView: NSView, NSTextFieldDelegate {
         date = chosen
         day = chosen
         unresolvedTime = nil
+        textEdited = false
         edit(.resolved(chosen))
-        field.stringValue = clock.editorText(time)
+        let text = clock.editorText(time)
+        if let editor {
+            editor.string = text
+            select(segment, in: editor)
+        } else {
+            field.stringValue = text
+        }
         if !period.isHidden { syncPeriod(for: time) }
         stepper.doubleValue = Double(time.hour * 60 + time.minute)
         stepper.setAccessibilityValueDescription(clock.time(chosen))

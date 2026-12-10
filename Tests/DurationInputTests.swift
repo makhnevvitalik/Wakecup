@@ -117,6 +117,60 @@ import SwiftUI
         stepper.sendAction(stepper.action, to: stepper.target); settle()
         try expect(model.selectedEndDate == base.addingTimeInterval(10_860), "The native stepper must add one minute to the selected time")
         try expect(preset.selectedSegment == -1, "A custom end time must clear the preset highlight")
+        field.selectText(nil)
+        let steppingEditor = field.currentEditor() as! NSTextView
+        let hoursPoint = field.convert(NSPoint(x: field.bounds.midX - 10, y: field.bounds.midY), to: nil)
+        let mouseDown = NSEvent.mouseEvent(with: .leftMouseDown, location: hoursPoint, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        let mouseUp = NSEvent.mouseEvent(with: .leftMouseUp, location: hoursPoint, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0)!
+        NSApp.postEvent(mouseUp, atStart: true)
+        window.sendEvent(mouseDown)
+        steppingEditor.setSelectedRange(NSRange(location: 1, length: 0))
+        window.sendEvent(mouseUp)
+        settle()
+        try expect(steppingEditor.selectedRange() == NSRange(location: 0, length: 2) && field.focusRingType == .none,
+                   "The first mouse click must select the hours without a second highlight around the field")
+        stepper.integerValue += 1
+        stepper.sendAction(stepper.action, to: stepper.target); settle()
+        try expect(model.selectedEndDate == base.addingTimeInterval(14_460) && field.currentEditor() === steppingEditor
+                   && steppingEditor.selectedRange() == NSRange(location: 0, length: 2),
+                   "The stepper must change the focused hours and keep them selected")
+        steppingEditor.doCommand(by: #selector(NSResponder.moveUp(_:))); settle()
+        try expect(model.selectedEndDate == base.addingTimeInterval(18_060)
+                   && steppingEditor.selectedRange() == NSRange(location: 0, length: 2),
+                   "The keyboard must keep adjusting the selected hours on repeated steps")
+        let minutesPoint = field.convert(NSPoint(x: field.bounds.midX + 10, y: field.bounds.midY), to: nil)
+        let releasePoint = NSPoint(x: minutesPoint.x + 1, y: minutesPoint.y + 1)
+        func mouseEvent(_ kind: NSEvent.EventType, at location: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(with: kind, location: location, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1,
+                pressure: kind == .leftMouseUp ? 0 : 1)!
+        }
+        let minutesClick = mouseEvent(.leftMouseDown, at: minutesPoint)
+        let minutesRelease = mouseEvent(.leftMouseUp, at: releasePoint)
+        NSApp.postEvent(minutesRelease, atStart: true)
+        window.sendEvent(minutesClick)
+        window.sendEvent(mouseEvent(.leftMouseDragged, at: releasePoint))
+        steppingEditor.setSelectedRange(NSRange(location: 4, length: 0))
+        window.sendEvent(minutesRelease)
+        settle()
+        try expect(steppingEditor.selectedRange() == NSRange(location: 3, length: 2),
+                   "Slight movement during a click must still select the minutes")
+
+        steppingEditor.doCommand(by: #selector(NSResponder.moveDown(_:))); settle()
+        try expect(model.selectedEndDate == base.addingTimeInterval(18_000) && steppingEditor.string == "21:20"
+                   && steppingEditor.selectedRange() == NSRange(location: 3, length: 2),
+                   "The keyboard must adjust minutes and keep them selected")
+        window.makeFirstResponder(nil); settle()
+        stepper.integerValue -= 1
+        stepper.sendAction(stepper.action, to: stepper.target); settle()
+        try expect(field.stringValue == "21:19" && field.currentEditor() == nil,
+                   "An unfocused stepper must change minutes without focusing the field")
+        try expect(window.makeFirstResponder(field) && field.focusRingType == .default,
+                   "Keyboard focus must retain its visible ring after mouse editing")
+        window.makeFirstResponder(nil)
+        settle()
         try expect(preset.segmentDistribution == .fillEqually &&
                    (0..<preset.segmentCount).map { preset.tag(forSegment: $0) } == [60, 180, 360, 540, 0],
                    "The five equal segments must be ordered from one hour through indefinite")

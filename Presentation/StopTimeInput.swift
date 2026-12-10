@@ -3,6 +3,12 @@ import Foundation
 // A time is interpreted on the explicitly selected calendar day. It never
 // silently rolls into tomorrow or normalizes an impossible local clock time.
 enum StopTimeInput {
+    enum Segment {
+        case hours, minutes
+
+        var minuteStep: Int { self == .hours ? 60 : 1 }
+    }
+
     static func clockTime(from text: String, final: Bool, hourCycle: Locale.HourCycle = .zeroToTwentyThree,
                           afternoon: Bool = false) -> EndTimeSelection.ClockTime? {
         guard text.utf8.allSatisfy({ (48...57).contains($0) || $0 == 58 }) else { return nil }
@@ -180,19 +186,20 @@ enum StopTimeInput {
             return EditorInput(digitsAndColon: normalized, separatorRange: delimiter)
         }
 
-        func steppedDate(from date: Date, on day: Date, increasing: Bool) -> Date? {
+        func steppedDate(from date: Date, on day: Date, increasing: Bool, segment: Segment = .minutes) -> Date? {
             if calendar.isDate(date, inSameDayAs: day) {
-                return date.addingTimeInterval(increasing ? 60 : -60)
+                return date.addingTimeInterval(Double(segment.minuteStep * (increasing ? 60 : -60)))
             }
 
-            return steppedDate(from: EndTimeSelection.ClockTime(date, calendar: calendar), on: day, increasing: increasing)
+            return steppedDate(from: EndTimeSelection.ClockTime(date, calendar: calendar), on: day, increasing: increasing, segment: segment)
         }
 
-        func steppedDate(from time: EndTimeSelection.ClockTime, on day: Date, increasing: Bool) -> Date? {
-            // Search wall-clock minutes on the selected day, including when a clock change skips midnight.
+        func steppedDate(from time: EndTimeSelection.ClockTime, on day: Date, increasing: Bool, segment: Segment = .minutes) -> Date? {
+            // Search on the selected day, including when a clock change skips midnight.
             let minute = time.hour * 60 + time.minute
             let boundary = increasing ? 24 * 60 : -1
-            for candidate in stride(from: minute, to: boundary, by: increasing ? 1 : -1) {
+            let step = increasing ? segment.minuteStep : -segment.minuteStep
+            for candidate in stride(from: minute, to: boundary, by: step) {
                 if let time = EndTimeSelection.ClockTime(hour: candidate / 60, minute: candidate % 60),
                    let date = time.date(on: day, calendar: calendar) {
                     return date
