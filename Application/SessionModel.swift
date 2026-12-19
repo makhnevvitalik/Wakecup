@@ -6,6 +6,7 @@ final class SessionModel: ObservableObject {
     @Published var phase: AppSessionPhase = .idle {
         didSet {
             if phase != oldValue {
+                dismissHelperChangeError()
                 pendingDisplayModeSelection = nil
                 thermalSelectionRequest = nil
             }
@@ -32,6 +33,11 @@ final class SessionModel: ObservableObject {
     private(set) var settingsNotice: OperationNotice?
     private(set) var displayNotice: OperationNotice?
     @Published private(set) var loginError: OperationNotice?
+    @Published private(set) var helperChangeError: OperationNotice?
+
+    func dismissHelperChangeError() {
+        if helperChangeError != nil { helperChangeError = nil }
+    }
 
     private func operationNotice(_ message: SessionMessage?) -> OperationNotice? {
         guard let message else { return nil }
@@ -138,7 +144,27 @@ final class SessionModel: ObservableObject {
     var canChangeClosedLid: Bool { canEditSettingsDraft && !display.transitioning }
     var canChangeHelper: Bool { !busy && canSelectHelperMode && !needsRecovery }
 
-    enum HelperInstallationAction { case install, update, remove }
+    enum HelperInstallationAction {
+        case install, update, remove
+
+        var sessionRestriction: SessionMessage {
+            switch self {
+            case .install: return "Stop the Wakecup session to install the helper."
+            case .update: return "Stop the Wakecup session to update the helper."
+            case .remove: return "Stop the Wakecup session to remove the helper."
+            }
+        }
+    }
+
+    private static let helperChanged: SessionMessage = "The helper status changed. Reopen the helper settings."
+    private static let helperBusy: SessionMessage = "The helper can’t be changed right now. Try again shortly."
+
+    private func helperRestriction(for action: HelperInstallationAction) -> SessionMessage? {
+        guard !canChangeHelper else { return nil }
+        if phase == .active { return action.sessionRestriction }
+        if needsRecovery { return "Stop Wakecup and restore normal sleep before changing the helper." }
+        return Self.helperBusy
+    }
 
     var helperStatus: HelperStatus {
         HelperStatus(state: helper.state, selected: helper.selected, working: helper.working,
@@ -160,24 +186,37 @@ final class SessionModel: ObservableObject {
     func refreshHelperStatus() { helper.refresh() }
 
     func prepareHelperSettings() -> HelperStatus? {
+        dismissHelperChangeError()
         guard canSelectHelperMode else { return nil }
         refreshHelperStatus()
         return helperStatus
     }
 
-    func prepareHelperRemoval() -> Bool {
-        guard canChangeHelper else { return false }
+    private func helperInstallationIssue(_ action: HelperInstallationAction) -> SessionMessage? {
+        if let issue = helperRestriction(for: action) { return issue }
         refreshHelperStatus()
-        return helper.installed
+        guard helper.installed == (action != .install) else {
+            return helper.installed ? "The helper is already installed. Use update." : "The helper is not installed."
+        }
+        return nil
+    }
+
+    func prepareHelperRemoval() -> Bool {
+        helperChangeError = operationNotice(helperInstallationIssue(.remove))
+        return helperChangeError == nil
     }
 
     // An absent helper needs the setup dialog. An installed helper can update directly.
     func updateHelperOrPrepareSetup(beforeAuthorization: () -> Void,
                                     onFailure: @escaping (String) -> Void) -> HelperStatus? {
-        guard canChangeHelper else { return nil }
+        dismissHelperChangeError()
+        if let issue = helperRestriction(for: helper.installed ? .update : .install) {
+            helperChangeError = operationNotice(issue)
+            return nil
+        }
         refreshHelperStatus()
         guard helper.installed else { return helperStatus }
-        _ = beginHelperInstallation(.update, beforeAuthorization: beforeAuthorization, onFailure: onFailure)
+        beginHelperInstallation(.update, beforeAuthorization: beforeAuthorization, onFailure: onFailure)
         return nil
     }
 
@@ -192,33 +231,44 @@ final class SessionModel: ObservableObject {
 
     func applyHelperSettings(expected: HelperStatus, allowInstallationChanges: Bool,
                              beforeAuthorization: () -> Void, onFailure: @escaping (String) -> Void) {
-        guard canSelectHelperMode else { return }
-        refreshHelperStatus()
-        guard helper.state == expected.state else { return }
-        if helper.state == .ready {
-            guard helper.selected == expected.selected else { return }
+        if expected.state == .ready {
+            guard let current = prepareHelperSettings() else {
+                helperChangeError = operationNotice(Self.helperBusy)
+                return
+            }
+            guard current.state == .ready, current.selected == expected.selected else {
+                helperChangeError = operationNotice(Self.helperChanged)
+                return
+            }
             setHelperMode(!expected.selected)
         } else if allowInstallationChanges {
-            let action: HelperInstallationAction = expected.installed ? .update : .install
-            _ = beginHelperInstallation(action, beforeAuthorization: beforeAuthorization, onFailure: onFailure)
+            changeHelperInstallation(expected.installed ? .update : .install, expected: expected.state,
+                                     beforeAuthorization: beforeAuthorization, onFailure: onFailure)
         }
+    }
+
+    // Dialogs can outlive their snapshot. Report preflight failures in the panel.
+    // Once authorization begins, the existing failure dialog owns installer errors.
+    func changeHelperInstallation(_ action: HelperInstallationAction, expected: HelperStatus.State? = nil,
+                                  beforeAuthorization: () -> Void, onFailure: @escaping (String) -> Void) {
+        helperChangeError = operationNotice(helperInstallationIssue(action))
+        guard helperChangeError == nil else { return }
+        if let expected, helper.state != expected {
+            helperChangeError = operationNotice(Self.helperChanged)
+            return
+        }
+        beginHelperInstallation(action, beforeAuthorization: beforeAuthorization, onFailure: onFailure)
+    }
+
+    func changeHelperInstallation(_ action: HelperInstallationAction) -> SessionOperationResult {
+        if let issue = helperInstallationIssue(action) { return .rejected(issue) }
+        dismissHelperChangeError()
+        return beginHelperInstallation(action)
     }
 
     @discardableResult
-    func changeHelperInstallation(_ action: HelperInstallationAction,
-                                  beforeAuthorization: () -> Void = {},
-                                  onFailure: ((String) -> Void)? = nil) -> SessionOperationResult {
-        guard canChangeHelper else { return .rejected("Stop Wakecup and restore sleep before changing the helper.") }
-        refreshHelperStatus()
-        return beginHelperInstallation(action, beforeAuthorization: beforeAuthorization, onFailure: onFailure)
-    }
-
-    private func beginHelperInstallation(_ action: HelperInstallationAction, beforeAuthorization: () -> Void,
-                                         onFailure: ((String) -> Void)?) -> SessionOperationResult {
-        guard canChangeHelper else { return .rejected("Stop Wakecup and restore sleep before changing the helper.") }
-        guard helper.installed == (action != .install) else {
-            return .rejected(helper.installed ? "The helper is already installed. Use update." : "The helper is not installed.")
-        }
+    private func beginHelperInstallation(_ action: HelperInstallationAction, beforeAuthorization: () -> Void = {},
+                                         onFailure: ((String) -> Void)? = nil) -> SessionOperationResult {
         beforeAuthorization()
         return helper.requestInstallation(remove: action == .remove, onFailure: onFailure)
     }

@@ -405,6 +405,20 @@ Wakecup не меняет таймеры сна, выключения экран
 	<string>Некорректный запрос на установку с правами администратора.</string>
 	<key>The installer must run from a verified system staging file.</key>
 	<string>Установщик должен запускаться из проверенного системного файла.</string>
+	<key>Stop the Wakecup session to install the helper.</key>
+	<string>Завершите сеанс Wakecup, чтобы установить помощника.</string>
+	<key>Stop the Wakecup session to update the helper.</key>
+	<string>Завершите сеанс Wakecup, чтобы обновить помощника.</string>
+	<key>Stop the Wakecup session to remove the helper.</key>
+	<string>Завершите сеанс Wakecup, чтобы удалить помощника.</string>
+	<key>The helper status changed. Reopen the helper settings.</key>
+	<string>Состояние помощника изменилось. Откройте его настройки ещё раз.</string>
+	<key>The helper can’t be changed right now. Try again shortly.</key>
+	<string>Сейчас изменить настройки помощника нельзя. Повторите попытку чуть позже.</string>
+	<key>The helper is already installed. Use update.</key>
+	<string>Помощник уже установлен. Нажмите «Обновить».</string>
+	<key>The helper is not installed.</key>
+	<string>Помощник не установлен.</string>
 	<key>Stop Wakecup and restore normal sleep before changing the helper.</key>
 	<string>Нажмите «Остановить» и восстановите обычный сон перед изменением помощника.</string>
 	<key>Stop the active Wakecup guardian before changing the helper.</key>

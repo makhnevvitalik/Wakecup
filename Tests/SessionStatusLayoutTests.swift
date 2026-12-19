@@ -85,9 +85,23 @@ import SwiftUI
             return snapshot
         }
         let idleWithoutUpdate = try render("off")
+        var respond: ((HelperInteraction.Response) -> Void)?
+        let interaction = HelperInteraction(present: { request in
+            if case .settings(_, let reply) = request { respond = reply }
+        })
+        interaction.showSettings(for: model)
         model.selectEndTimePreset(60)
         model.start()
         try expect(model.phase == .active, "Fake timer must become active")
+        respond?(.primary)
+        let rejection = SessionFeedback.current(for: model, placement: .footer)
+        let expected = language == "ru" ? "Завершите сеанс Wakecup, чтобы установить помощника."
+            : "Stop the Wakecup session to install the helper."
+        try expect(rejection?.text == expected && rejection?.style == .error && rejection?.expires == true
+                   && rejection?.resultSequence != nil && model.phase == .active,
+                   "A stale Install action must explain the refusal in the dismissible footer")
+        model.stop()
+        model.start()
         let activeWithoutUpdate = try render("active-before-update")
         try expect(activeWithoutUpdate != idleWithoutUpdate, "Active status must be visible in the header")
 

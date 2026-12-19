@@ -51,7 +51,7 @@ import Darwin
                         self.level = value
                         if value == 0 && self.zeroThrows { throw NSError(domain: "zero failed after change", code: 1) }
                     }, save: { self.saved = $0; return URL(fileURLWithPath: "/fake/record") },
-                    remove: { _ in self.cleaned = true }, launch: { _, _ in
+                    remove: { _ in self.cleaned = true }, launch: { _ in
                         if self.failLaunch { throw NSError(domain: "launch", code: 1) }
                         self.ready = true
                         if let restorer = self.actualRestorer { return restorer }
@@ -178,7 +178,7 @@ import Darwin
         try expect(!failed.isRunning && failed.terminationStatus == 1 && FileManager.default.fileExists(atPath: file.path),
                    "Bounded failed child restoration must retain the positive recovery record")
         try Data().write(to: folder.appendingPathComponent("delay"))
-        let delayedRestorer = try BacklightRestoreProcess.launch(record: record, file: file)
+        let delayedRestorer = try BacklightRestoreProcess.launch(file: file)
         let delayedFixture = Fixture(); delayedFixture.actualRestorer = delayedRestorer
         let delayedSession = delayedFixture.session()
         try delayedSession.begin()

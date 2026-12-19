@@ -779,6 +779,7 @@ import ServiceManagement
         try lifecycleTests()
         try automationUsesAppliedSettings()
         try automationReportsActualOutcomes()
+        try automationRejectsHelperChangesDuringSession()
         try automationIsolatesDisplayOutcomes()
         try automationReportsDisplayChangeAfterStop()
     }
@@ -1044,6 +1045,26 @@ private extension SessionModelTests {
             }
         }
         print("PASS: automation reports a partial display change after a timer stops")
+    }
+
+    static func automationRejectsHelperChangesDuringSession() throws {
+        let environment = try SessionTestEnvironment()
+        let model = environment.model()
+        let control = AutomationController(model: model, defaults: environment.defaults)
+        model.editClosedLid(false)
+        model.start()
+        defer { model.stop() }
+        try expect(model.phase == .active, "Helper restriction requires an active session")
+        control.mcpEnabled = true
+        let session = control.receive(.init(request: .init(action: .status), viaMCP: true)).mcpSession
+        try expect(session != nil, "MCP handshake must return a session")
+        for viaMCP in [false, true] {
+            let reply = control.receive(.init(request: .init(action: .helperUpdate), viaMCP: viaMCP,
+                                              mcpSession: viaMCP ? session : nil))
+            try expect(reply.outcome == .rejected && reply.message == "Stop the Wakecup session to update the helper."
+                       && reply.status?.phase == "active" && model.helperChangeError == nil,
+                       "CLI and MCP must explain a denied update without leaving a stale dialog error")
+        }
     }
 
     static func automationIsolatesDisplayOutcomes() throws {

@@ -55,14 +55,14 @@ swiftc "$project_root"/Core/*.swift "$project_root"/System/*.swift "$project_roo
   -o "$project_root/.build/recovery-tests" -module-cache-path "$project_root/.build/module-cache" -framework IOKit
 "$project_root/.build/recovery-tests"
 swiftc "$project_root/Core/PowerPolicy.swift" "$project_root/Core/SessionCore.swift" \
-  "$project_root/System/GuardianStatusSocket.swift" "$project_root/Tests/GuardianStatusSocketTests.swift" \
+  "$project_root/System/UnixSocketAddress.swift" "$project_root/System/GuardianStatusSocket.swift" "$project_root/Tests/GuardianStatusSocketTests.swift" \
   -o "$project_root/.build/guardian-status-tests" -module-cache-path "$project_root/.build/module-cache"
 "$project_root/.build/guardian-status-tests"
 swiftc "$project_root/Core/PowerPolicy.swift" "$project_root/Core/SessionCore.swift" \
   "$project_root/System/HelperRecoveryCompletion.swift" "$project_root/Tests/HelperRecoveryTests.swift" \
   -o "$project_root/.build/helper-recovery-tests" -module-cache-path "$project_root/.build/module-cache"
 "$project_root/.build/helper-recovery-tests"
-swiftc "$project_root"/Core/*.swift "$project_root/System/ApplicationInstanceLock.swift" "$project_root/App/AutomationProtocol.swift" "$project_root/App/AutomationSocket.swift" \
+swiftc "$project_root"/Core/*.swift "$project_root/System/ApplicationInstanceLock.swift" "$project_root/System/UnixSocketAddress.swift" "$project_root/App/AutomationProtocol.swift" "$project_root/App/AutomationSocket.swift" \
   "$project_root/App/AutomationCLI.swift" "$project_root/App/AutomationMCP.swift" "$project_root/Tests/AutomationTransportTests.swift" \
   -o "$project_root/.build/automation-transport-tests" -module-cache-path "$project_root/.build/module-cache"
 "$project_root/.build/automation-transport-tests"

@@ -405,6 +405,20 @@ You can switch back to password requests or remove the helper in Wakecup Setting
 	<string>Invalid administrator installation request.</string>
 	<key>The installer must run from a verified system staging file.</key>
 	<string>The installer must run from a verified system staging file.</string>
+	<key>Stop the Wakecup session to install the helper.</key>
+	<string>Stop the Wakecup session to install the helper.</string>
+	<key>Stop the Wakecup session to update the helper.</key>
+	<string>Stop the Wakecup session to update the helper.</string>
+	<key>Stop the Wakecup session to remove the helper.</key>
+	<string>Stop the Wakecup session to remove the helper.</string>
+	<key>The helper status changed. Reopen the helper settings.</key>
+	<string>The helper status changed. Reopen the helper settings.</string>
+	<key>The helper can’t be changed right now. Try again shortly.</key>
+	<string>The helper can’t be changed right now. Try again shortly.</string>
+	<key>The helper is already installed. Use update.</key>
+	<string>The helper is already installed. Use update.</string>
+	<key>The helper is not installed.</key>
+	<string>The helper is not installed.</string>
 	<key>Stop Wakecup and restore normal sleep before changing the helper.</key>
 	<string>Stop Wakecup and restore normal sleep before changing the helper.</string>
 	<key>Stop the active Wakecup guardian before changing the helper.</key>

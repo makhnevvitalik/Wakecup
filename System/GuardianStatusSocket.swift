@@ -24,8 +24,8 @@ final class GuardianStatusSocket {
     }
 
     init(path: String, owner: uid_t) throws {
-        guard let address = Self.address(path), let fd = Self.openSocket() else { throw Self.setupError }
-        guard Self.withAddress(address, { bind(fd, $0, $1) }) == 0 else {
+        guard let address = UnixSocketAddress(path), let fd = Self.openSocket() else { throw Self.setupError }
+        guard address.withSockAddr({ bind(fd, $0, $1) }) == 0 else {
             close(fd)
             throw Self.setupError
         }
@@ -57,9 +57,9 @@ final class GuardianStatusSocket {
     }
 
     static func probe(pid: pid_t, owner: uid_t = 0, path: String = path, timeout: Int32 = 1_500) -> Reply {
-        guard pid > 1, let address = address(path), let fd = openSocket() else { return .unavailable }
+        guard pid > 1, let address = UnixSocketAddress(path), let fd = openSocket() else { return .unavailable }
         defer { close(fd) }
-        guard withAddress(address, { connect(fd, $0, $1) }) == 0 else { return .unavailable }
+        guard address.withSockAddr({ connect(fd, $0, $1) }) == 0 else { return .unavailable }
         var peerUID: uid_t = 0
         var peerGID: gid_t = 0
         var peerPID: pid_t = 0
@@ -88,22 +88,5 @@ final class GuardianStatusSocket {
         var enabled: Int32 = 1
         return fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 && fcntl(fd, F_SETFL, O_NONBLOCK) == 0
             && setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size)) == 0
-    }
-
-    private static func address(_ path: String) -> sockaddr_un? {
-        var address = sockaddr_un()
-        let bytes = Array(path.utf8CString)
-        let capacity = MemoryLayout.size(ofValue: address.sun_path)
-        guard bytes.count <= capacity else { return nil }
-        address.sun_family = sa_family_t(AF_UNIX)
-        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size - capacity + bytes.count)
-        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes.map { UInt8(bitPattern: $0) }) }
-        return address
-    }
-
-    private static func withAddress(_ address: sockaddr_un, _ body: (UnsafePointer<sockaddr>, socklen_t) -> Int32) -> Int32 {
-        var address = address
-        let length = socklen_t(address.sun_len)
-        return withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { body($0, length) } }
     }
 }

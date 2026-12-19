@@ -99,7 +99,7 @@ final class BacklightSession {
         var write: (UInt32, Float) throws -> Void
         var save: (BacklightRecoveryRecord) throws -> URL
         var remove: (URL) throws -> Void
-        var launch: (BacklightRecoveryRecord, URL) throws -> BacklightRestorer
+        var launch: (URL) throws -> BacklightRestorer
         var pause: (TimeInterval) -> Void
         var validate: (BacklightDisplay) throws -> Void = { _ in }
 
@@ -113,7 +113,7 @@ final class BacklightSession {
                 }, remove: {
                     if unlink($0.path) != 0 && errno != ENOENT { throw BacklightError(message: "Cannot remove backlight recovery information.") }
                 },
-                launch: { try BacklightRestoreProcess.launch(record: $0, file: $1) },
+                launch: BacklightRestoreProcess.launch,
                 pause: { Thread.sleep(forTimeInterval: $0) }, validate: { try driver.validateIdentity($0) })
         }
     }
@@ -143,7 +143,7 @@ final class BacklightSession {
         record = saved; file = savedFile
         var attemptedZero = false
         do {
-            child = try operations.launch(saved, savedFile) // Returns only after READY.
+            child = try operations.launch(savedFile) // Returns only after READY.
             guard child?.isRunning() == true else { throw BacklightError(message: "Backlight restoration process did not stay ready.") }
             // Revalidate session/display after launching the safety process.
             guard try operations.display() == display else { throw BacklightError(message: "The built-in display changed during preparation.") }
@@ -271,7 +271,7 @@ final class BacklightRestoreProcess {
     private let output = Pipe()
     private var closed = false
 
-    static func launch(record: BacklightRecoveryRecord, file: URL) throws -> BacklightRestorer {
+    static func launch(file: URL) throws -> BacklightRestorer {
         let owner = BacklightRestoreProcess()
         owner.process.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
         owner.process.arguments = ["--restore-backlight", file.path]

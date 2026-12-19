@@ -116,7 +116,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
     private var headerHeight: NSLayoutConstraint!
     private var feedbackTimer: Timer?
     private var hiddenThrough = 0
-    private var loginExpiration: (sequence: Int, timer: Timer)?
+    private var noticeExpiration: (sequence: Int, timer: Timer)?
     private let reduceMotion: () -> Bool
     private var layoutUpdateScheduled = false
     private var modelObservation: AnyCancellable?
@@ -235,7 +235,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
 
     deinit {
         feedbackTimer?.invalidate()
-        loginExpiration?.timer.invalidate()
+        noticeExpiration?.timer.invalidate()
         removeMonitors()
         NotificationCenter.default.removeObserver(self)
     }
@@ -340,7 +340,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
         guard panel.isVisible else { return }
         panel.makeFirstResponder(nil)
         panel.orderOut(nil)
-        clearLoginResult()
+        clearTransientResults()
         updateFeedback(animate: false)
         removeMonitors()
     }
@@ -358,7 +358,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
         guard window === settingsWindow || window === panel else { return }
-        clearLoginResult()
+        clearTransientResults()
         settingsWindow?.makeFirstResponder(nil)
         updateFeedback(animate: false)
         discardSettingsDraft()
@@ -474,15 +474,21 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
         resizeVisibleSurface(scrollOffset: offset)
     }
 
-    private func clearLoginResult() {
-        loginExpiration?.timer.invalidate()
-        loginExpiration = nil
+    private func clearTransientResults() {
+        noticeExpiration?.timer.invalidate()
+        noticeExpiration = nil
         if model.loginError != nil { model.dismissLoginError() }
+        model.dismissHelperChangeError()
+    }
+
+    private func clearTransientResult(_ sequence: Int) {
+        if model.loginError?.sequence == sequence { model.dismissLoginError() }
+        if model.helperChangeError?.sequence == sequence { model.dismissHelperChangeError() }
     }
 
     private func dismissResult(_ sequence: Int) {
         hiddenThrough = max(hiddenThrough, sequence)
-        if model.loginError?.sequence == sequence { clearLoginResult() }
+        clearTransientResult(sequence)
         updateFeedback()
     }
 
@@ -490,18 +496,18 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
         if let sequence = feedback?.resultSequence {
             hiddenThrough = max(hiddenThrough, sequence - 1)
         }
-        if loginExpiration?.sequence == feedback?.resultSequence, loginExpiration != nil { return }
-        if let expiration = loginExpiration {
+        if noticeExpiration?.sequence == feedback?.resultSequence, noticeExpiration != nil { return }
+        if let expiration = noticeExpiration {
             expiration.timer.invalidate()
-            loginExpiration = nil
+            noticeExpiration = nil
             hiddenThrough = max(hiddenThrough, expiration.sequence)
-            if model.loginError?.sequence == expiration.sequence { model.dismissLoginError() }
+            clearTransientResult(expiration.sequence)
         }
         guard let feedback, feedback.expires, let sequence = feedback.resultSequence else { return }
         let timer = Timer(timeInterval: 8, repeats: false) { [weak self] _ in
             self?.dismissResult(sequence)
         }
-        loginExpiration = (sequence, timer)
+        noticeExpiration = (sequence, timer)
         RunLoop.main.add(timer, forMode: .common)
     }
 

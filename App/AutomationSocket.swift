@@ -149,15 +149,8 @@ final class AutomationSocket {
     }
 
     private static func withAddress<T>(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) -> T) throws -> T {
-        var address = sockaddr_un()
-        let bytes = Array(path.utf8CString)
-        let capacity = MemoryLayout.size(ofValue: address.sun_path)
-        guard bytes.count <= capacity else { throw failure("Wakecup command socket path is too long.") }
-        address.sun_family = sa_family_t(AF_UNIX)
-        let length = MemoryLayout<sockaddr_un>.size - capacity + bytes.count
-        address.sun_len = UInt8(length)
-        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes.map(UInt8.init(bitPattern:))) }
-        return withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { body($0, socklen_t(length)) } }
+        guard let address = UnixSocketAddress(path) else { throw failure("Wakecup command socket path is too long.") }
+        return address.withSockAddr(body)
     }
 
     private static func failure(_ message: String) -> WakecupError { WakecupError(message: message) }

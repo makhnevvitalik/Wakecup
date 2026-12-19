@@ -93,6 +93,7 @@ helper_path="$staged_app/Contents/Resources/Helper/local.wakecup.helper"
 shared_sources=(
   "$project_root/Core/HelperProtocol.swift" "$project_root/Core/PowerPolicy.swift" "$project_root/Core/SessionCore.swift"
   "$project_root/System/GuardianStatusSocket.swift" "$project_root/System/HelperClient.swift"
+  "$project_root/System/UnixSocketAddress.swift"
   "$project_root/System/HelperTrust.swift" "$project_root/System/ManagedGuardContext.swift"
   "$project_root/System/ProcessInspection.swift" "$project_root/System/SessionFiles.swift" "$project_root/System/SystemPower.swift"
 )

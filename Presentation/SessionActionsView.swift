@@ -220,7 +220,8 @@ struct SessionFeedback: Equatable {
             (model.phase != .active ? model.sessionNotice : nil, model.phase == .failed ? .error : .notice, false),
             (model.settingsNotice, .error, false),
             (model.displayNotice, .error, false),
-            (model.loginError, .error, true)
+            (model.loginError, .error, true),
+            (model.helperChangeError, .error, true)
         ]
         return results.compactMap { result, style, expires -> SessionFeedback? in
             guard let result, result.sequence > hiddenThrough else { return nil }

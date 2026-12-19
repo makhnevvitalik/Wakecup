@@ -90,19 +90,26 @@ import Foundation
         pendingResponse?(.confirm)
         try expect(installations.isEmpty, "Removal must recheck whether the helper still exists after confirmation")
 
+        try expect(model.helperChangeError?.message.key == "The helper is not installed.",
+                   "The dialog must explain why a stale removal was rejected")
         simulatedInstallation = .updateRequired
         interaction.changeInstallation(for: model, remove: true)
+        try expect(model.helperChangeError == nil, "Retrying removal must clear the previous error")
         try setSessionActive(true)
         pendingResponse?(.confirm)
-        try expect(installations.isEmpty, "Removal must be prevented if a session started while confirmation was open")
+        try expect(installations.isEmpty && model.helperChangeError?.message.key == "Stop the Wakecup session to remove the helper.",
+                   "Removal must explain why it was prevented if a session started during confirmation")
 
         try setSessionActive(false)
         interaction.showSettings(for: model)
         try setSessionActive(true)
         pendingResponse?(.primary)
-        try expect(installations.isEmpty, "Update must be prevented if a session started while management was open")
+        try expect(installations.isEmpty && model.helperChangeError?.message.key == "Stop the Wakecup session to update the helper.",
+                   "Update must explain why it was prevented if a session started during management")
+        try expect(model.settingsResult == nil, "A rejected helper update must not overwrite session settings")
 
         try setSessionActive(false)
+        try expect(model.helperChangeError == nil, "The session restriction must clear when the session stops")
         interaction.showSettings(for: model)
         simulatedInstallation = .missing
         pendingResponse?(.primary)
