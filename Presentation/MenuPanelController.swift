@@ -408,7 +408,7 @@ final class MenuPanelController: NSObject, NSWindowDelegate {
         if owner == nil { standaloneShortcutEditor = editor }
     }
 
-    @MainActor private func confirmThermalStopDisabled(completion: @escaping (SessionModel.ThermalStopConfirmation?) -> Void) {
+    @MainActor private func confirmThermalStopDisabled(completion: @escaping (ThermalStopConfirmation?) -> Void) {
         // Let the native pop-up close and restore its applied selection before showing the alert.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.thermalStopWarning == nil, NSApp.modalWindow == nil else { completion(nil); return }

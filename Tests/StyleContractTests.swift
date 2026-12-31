@@ -54,6 +54,23 @@ import SwiftUI
         try expect(settings.font?.isEqual(AppStyle.Font.body) == true, "Settings popup must use the body text role")
         try expect(menu.font.isEqual(AppStyle.Font.body), "Menu text must use the same role as setting labels")
         try expect(languages.font.isEqual(AppStyle.Font.body), "Language submenu must use the same menu text role")
+        guard let formats = menu.item(withTitle: localized("Time remaining in menu bar"))?.submenu,
+              let reminders = menu.item(withTitle: localized("Remind me before the session ends"))?.submenu else {
+            throw WakecupError(message: "Timer submenus are missing")
+        }
+        try expect(formats.items.count == 2 && formats.items.first?.state == .on
+                   && reminders.items.map(\.tag) == [0, 5, 10, 15, 30]
+                   && reminders.items.first?.state == .on && reminders.items.last?.title == localizedFormat("%d min", 30),
+                   "Offer two time formats and reminders up to 30 minutes")
+        let english = Locale(identifier: "en_US")
+        let finnish = Locale(identifier: "fi_FI")
+        try expect(RemainingTimeFormat.compact.title(seconds: 3660) == localizedFormat("%dh", 2)
+                   && RemainingTimeFormat.full.title(seconds: 3660, locale: english) == "1:01"
+                   && RemainingTimeFormat.full.title(seconds: 3660, locale: finnish) == "1.01"
+                   && RemainingTimeFormat.full.title(seconds: 1, locale: english) == "0:01"
+                   && RemainingTimeFormat.full.title(seconds: 90000, locale: english) == "25:00"
+                   && RemainingTimeFormat.full.title(seconds: nil) == "∞"
+                   && RemainingTimeFormat.compact.title(seconds: nil) == "∞", "Localized menu-bar durations")
         guard let helperMenu = menu.items.first(where: { $0.title == localized("Closed-lid permission") })?.submenu,
               let password = helperMenu.item(withTitle: localized("Ask for a password each session")),
               let installed = helperMenu.item(withTitle: localized("Use installed helper")),

@@ -261,7 +261,9 @@ final class DisplayModeController: ObservableObject {
                 self.error = notice
                 // A stop during restoration must not recreate display assertions.
                 let ended = self.blackoutSessionEnded
-                outcome = self.returnToMode(running && ended ? self.previousMode : value, running: running && !ended)
+                // Authorization can finish between a restore request and its callback.
+                let active = running || self.shortcutSessionActive
+                outcome = self.returnToMode(running && ended ? self.previousMode : value, running: active && !ended)
             case .success(false):
                 // The display went dark again before the worker could confirm the observed brightness.
                 if self.blackoutSessionEnded {

@@ -59,7 +59,7 @@ Wakecup requires **macOS 14 or later**.
 
 ### Set when to stop
 
-- **1 hour**, **3 hours**, **6 hours** and **9 hours** set an end time relative to now. If you pick **1 hour** at 23:30, Wakecup stops at 00:30 tomorrow.
+- **1 hour**, **3 hours**, **6 hours** and **9 hours** count from now when starting a session or setting a timer for an unlimited session. With a timer running, **+1 hour**, **+3 hours**, **+6 hours** and **+9 hours** extend its current end time. The last choice takes effect when you click **Apply**.
 - In the **Run time** card, choose **Today**, **Tomorrow** or **Choose date…**, then enter the time in **Stop at**. Dates and times follow the macOS regional settings, including the 12- or 24-hour clock. You can type `0930` for 9:30. In 12-hour mode, also choose AM or PM. If the time has already passed, choose **Tomorrow** to keep the same time on the next day.
 - **∞** or **Indefinitely** runs until you stop it manually or your power settings cause Wakecup to stop.
 
@@ -96,6 +96,14 @@ Keep ventilation clear when using closed-lid mode. Wakecup requests that macOS s
 ### Settings and updates
 
 Open the gear menu to change **Language**, enable **Open at Login**, or manage the icon and remaining time in the menu bar. **Show in Menu Bar** is on by default. To restore the hidden icon, open Wakecup from **Applications** or Spotlight, then enable **Show in Menu Bar** in the gear menu. Wakecup checks GitHub in the background at launch and every 24 hours while running. A blue dot on the menu bar icon signals a new release. An orange dot takes priority if sleep or brightness needs to be restored or if the selected helper needs an update. When Wakecup is idle, click **Update available** below the app name to open **About Wakecup**. Click the version there to view the release notes. While Wakecup is active, that line shows the session status. You can also check manually in **About… → Check for Updates**.
+
+**Time remaining in menu bar** lets you choose a compact countdown (2h for 61 minutes) or a full countdown in your regional format (for example, 1:01).
+
+**Remind me before the session ends** is off by default. Choose 5, 10, 15 or 30 minutes. Allow notifications when prompted. If notifications are already blocked, choosing an interval or **Allow notifications in macOS…** opens Wakecup’s notification settings. After granting access, select the desired interval again.
+
+Wakecup sends a reminder when the countdown reaches the selected interval. You can extend the session by an hour from the notification. If you change the interval from 30 to 5 minutes after the first reminder, you’ll get another when 5 minutes remain. Wakecup skips reminders for unlimited sessions and timers already at or below the selected interval when you set them.
+
+Open **Mac won’t sleep with Wakecup off?** to check the system-wide sleep setting and see which processes are requesting that macOS prevent sleep. **Check again** refreshes this list without changing any settings.
 
 Finish the current session, then click **Download and Install…** in **About Wakecup**. Wakecup verifies the disk image, opens it in Finder, and quits. Drag the new version onto **Applications**, then double-click **Open Wakecup**. If macOS says it can’t verify the app, click **Done** if shown, then use **Open Security** to open **Privacy & Security**. For a DMG you download manually, choose **Quit Wakecup** in the gear menu before replacing the app. The steps are also in **Installation — Установка** in the image.
 
@@ -193,7 +201,7 @@ Wakecup требует **macOS 14 или новее**.
 
 ### Когда остановить
 
-- **1 час**, **3 часа**, **6 часов** и **9 часов** задают время окончания от текущего момента. Например, если в 23:30 выбрать **1 час**, Wakecup остановится завтра в 00:30.
+- **1 час**, **3 часа**, **6 часов** и **9 часов** отсчитываются от текущего момента при запуске или во время бессрочного сеанса. Если таймер уже установлен, кнопки **+1 час**, **+3 часа**, **+6 часов** и **+9 часов** продлевают его от текущего времени окончания. После нажатия **Применить** к таймеру прибавится только выбранный интервал.
 - В карточке **Время работы** выберите **Сегодня**, **Завтра** или **Выбрать дату…**, а затем введите время в поле **Остановить в**. Формат даты и времени следует региональным настройкам macOS, включая 12- или 24-часовой режим. Можно набрать `0930`, чтобы получить 9:30. В 12-часовом режиме также выберите время до или после полудня. Если время уже прошло, кнопка **Завтра** перенесёт его на следующий день.
 - **∞** или **Бессрочно** оставляет Wakecup включённым до ручной остановки или пока это позволяют настройки питания.
 
@@ -230,6 +238,14 @@ Wakecup требует **macOS 14 или новее**.
 ### Настройки и обновления
 
 В меню шестерёнки можно выбрать **Язык**, включить **Запускать при входе**, настроить значок и остаток времени в строке меню. Пункт **Показывать в строке меню** включён по умолчанию. Чтобы вернуть скрытый значок, откройте Wakecup из папки **«Программы»** или через Spotlight, затем включите **Показывать в строке меню** в меню шестерёнки. Wakecup проверяет GitHub в фоне при запуске и каждые 24 часа, пока приложение запущено. Синяя точка на значке в строке меню сообщает о новом релизе. Оранжевая точка имеет приоритет, если нужно восстановить сон или яркость либо обновить выбранного помощника. Если вышла новая версия, нажмите **Доступно обновление** под названием, чтобы открыть окно **О приложении Wakecup**. Описание релиза открывается по ссылке с номером версии в этом окне. Пока Wakecup активен, на этой строке виден статус работы. Проверить обновления вручную можно через **О приложении… → Проверить обновления**.
+
+В пункте **Остаток времени в строке меню** можно выбрать краткий формат с округлением вверх (2ч для 61 минуты) или полный формат с учётом региональных настроек macOS (например, 1:01).
+
+**Напомнить до конца сеанса** по умолчанию выключено. Выберите 5, 10, 15 или 30 минут. При первом включении разрешите уведомления в macOS. Если уведомления уже запрещены, выбор интервала или пункта **Разрешить уведомления в macOS…** откроет системные настройки уведомлений Wakecup. После выдачи разрешения выберите нужный интервал ещё раз.
+
+Напоминание приходит, когда до конца сеанса остаётся выбранное время. Из уведомления можно продлить сеанс на час. Если после напоминания за 30 минут выбрать 5 минут, Wakecup напомнит ещё раз за 5 минут до конца сеанса. Если при настройке осталось столько же времени или меньше, напоминания не будет. Для сеансов без таймера напоминания отключены.
+
+В справке **«Wakecup выключен, а Mac не засыпает?»** видны состояние общего запрета сна и процессы, которые запрашивают запрет сна у macOS. Кнопка **«Проверить ещё раз»** обновляет данные. Проверка не меняет настройки.
 
 Завершите сеанс и нажмите **«Скачать и установить…»** в окне **«О приложении Wakecup»**. Wakecup проверит образ, откроет его в Finder и завершит работу. Перетащите новую версию на **«Applications»** и дважды нажмите **«Open Wakecup»**. Если macOS сообщает, что не может проверить приложение, нажмите **«Готово»**, если эта кнопка есть. Ярлык **«Open Security»** откроет **«Конфиденциальность и безопасность»**. Если скачали DMG вручную и Wakecup ещё запущен, перед заменой выберите **«Завершить Wakecup»** в меню с шестерёнкой. Шаги установки также описаны в файле **«Installation — Установка»** в образе.
 

@@ -77,18 +77,8 @@ func recoverSession(_ session: SessionDirectoryIdentity, using op: RecoveryOpera
             try awaitGone(identity)
         }
     }
-    func restoreWithLease(_ expected: GuardLeaseOwner) throws -> SessionStatus {
-        let currentOwner = try sameOwner(expected)
-        guard currentOwner.ownsSleepChange else { throw rejected() }
-        // A free lock with a live recorded owner is not proof that it stopped
-        // writing. Do not guess or kill a process outside the takeover path.
-        guard try live(currentOwner.process) == nil else { throw rejected() }
-        for command in currentOwner.commands { try stopCommand(command) }
-        var status = try op.readStatus()
-        if status.sleepRestored { return status }
-        guard status.ownsSleepChange else { throw rejected() }
-        try op.claimLease()
-        try op.restoreSleep()
+    func recordRestored(_ original: SessionStatus) throws -> SessionStatus {
+        var status = original
         status.phase = .stopped
         status.setTermination(.recovered)
         status.sleepRestored = true
@@ -96,6 +86,21 @@ func recoverSession(_ session: SessionDirectoryIdentity, using op: RecoveryOpera
         status.helperIdentity = nil
         try op.writeStatus(status)
         return status
+    }
+
+    func restoreWithLease(_ expected: GuardLeaseOwner) throws -> SessionStatus {
+        let currentOwner = try sameOwner(expected)
+        guard currentOwner.ownsSleepChange else { throw rejected() }
+        // A free lock with a live recorded owner is not proof that it stopped
+        // writing. Do not guess or kill a process outside the takeover path.
+        guard try live(currentOwner.process) == nil else { throw rejected() }
+        for command in currentOwner.commands { try stopCommand(command) }
+        let status = try op.readStatus()
+        if status.sleepRestored { return status }
+        guard status.ownsSleepChange else { throw rejected() }
+        try op.claimLease()
+        try op.restoreSleep()
+        return try recordRestored(status)
     }
     func staleStatus(_ expected: GuardLeaseOwner) throws {
         let status = try op.readStatus()
@@ -131,14 +136,7 @@ func recoverSession(_ session: SessionDirectoryIdentity, using op: RecoveryOpera
             guard try live(identity) == nil else { throw rejected() }
         } else if try op.process(initial.helperPID) != nil { throw rejected() }
         guard try !op.readSleepDisabled() else { throw rejected() }
-        var status = initial
-        status.phase = .stopped
-        status.setTermination(.recovered)
-        status.sleepRestored = true
-        status.helperPID = 0
-        status.helperIdentity = nil
-        try op.writeStatus(status)
-        return status
+        return try recordRestored(initial)
     }
     let expected = try owner()
     guard !expected.recovering, expected.ownsSleepChange else { throw rejected() }

@@ -9,6 +9,11 @@ struct HelperStatus: Equatable {
     let installationError: String?
     let updateRequired: Bool
 
-    var installed: Bool { state != .missing }
-    var usesHelper: Bool { selected && state == .ready }
+    var installed: Bool { state.installed }
+    var usesHelper: Bool { state.usesHelper(selected: selected) }
+}
+
+extension HelperStatus.State {
+    var installed: Bool { self != .missing }
+    func usesHelper(selected: Bool) -> Bool { selected && self == .ready }
 }

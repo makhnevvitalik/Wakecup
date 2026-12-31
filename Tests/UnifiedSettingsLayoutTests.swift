@@ -63,6 +63,14 @@ import SwiftUI
 
             host.view.setFrameSize(size); window.setContentSize(size); host.view.layoutSubtreeIfNeeded()
             host.view.displayIfNeeded()
+            let headings = descendants(host.view).filter { $0.identifier?.rawValue == "WakecupSectionHeading" }
+            try expect(headings.count == 2, "Both settings cards must be visible: \(name)")
+            for heading in headings {
+                let frame = heading.convert(heading.bounds, to: host.view)
+                let inset = AppStyle.Layout.panelInset
+                try expect(abs(frame.minX - inset) < 1 && abs(frame.maxX - (size.width - inset)) < 1,
+                           "Card edges must keep the panel insets in \(language)/\(name): \(frame)")
+            }
             if model.phase == .active && model.durationEditDirty,
                let heading = descendants(host.view).compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue == localized("Run time") }) {
                 let needed = (heading.stringValue as NSString).size(withAttributes: [.font: AppStyle.Font.sectionTitle]).width
@@ -138,6 +146,12 @@ import SwiftUI
         let idleCaption = card.caption(using: clock)
         let offSize = try layout("off")
         try checkControls(enabled: true)
+        model.selectEndTimePreset(180)
+        model.start()
+        _ = try layout("three-hours-running")
+        model.stop()
+        try expect(model.phase == .idle, "The open-lid timer must stop immediately")
+        _ = try layout("three-hours-stopped")
         model.selectEndDate(model.currentDate.addingTimeInterval(-60))
         let invalidSize = try layout("invalid-off")
         try expect(!model.durationInputIsValid && abs(invalidSize.height - offSize.height) < 1,
@@ -167,18 +181,23 @@ import SwiftUI
         try expect(appliedTitle.contains("10 Nov 2026") && appliedTitle.contains("17:20"),
                    "The active header must show the complete date, even for today")
         let oneHour = card.caption(using: clock)
-        model.selectEndTimePreset(300)
+        let picker = descendants(host.view).compactMap { $0 as? NSSegmentedControl }.first!
+        try expect((0..<4).map { picker.label(forSegment: $0) } ==
+                   ["1 hour", "3 hours", "6 hours", "9 hours"].map { "+" + localized($0) }
+                   && picker.label(forSegment: 4) == "∞", "Active finite presets must show the extension amount")
+        picker.selectedSegment = 1
+        picker.sendAction(picker.action, to: picker.target)
         let formatter = DateComponentsFormatter()
         var calendar = Calendar.current
         calendar.locale = Locale(identifier: language)
         formatter.calendar = calendar
         formatter.allowedUnits = [.day, .hour, .minute]
         formatter.unitsStyle = .abbreviated
-        let difference = formatter.string(from: 4 * 3600)!
+        let difference = formatter.string(from: 3 * 3600)!
         let initial = localizedFormat("Until %@ (%@)", "17:20", formatter.string(from: 3600)!)
         try expect(idleCaption == initial && oneHour == initial, "Idle and running timers must use the same caption")
-        try expect(card.caption(using: clock) == localizedFormat("Until %@ (%@)", "21:20", "+" + difference) && model.endDate == originalEnd,
-                   "Preview must compare the five-hour choice with the applied one-hour deadline")
+        try expect(card.caption(using: clock) == localizedFormat("Until %@ (%@)", "20:20", "+" + difference) && model.endDate == originalEnd,
+                   "The three-hour extension must be added to the applied one-hour deadline")
         _ = try layout("extension")
         try expect(statusView.title(using: clock) == appliedTitle,
                    "The active header must keep the applied deadline while the card shows the draft")
@@ -196,11 +215,15 @@ import SwiftUI
         try expect(card.caption(using: clock) == localized("Until stopped manually"), "Unlimited drafts must use the manual-stop caption")
         model.applySettingsDraft()
         let unlimitedSize = try layout("unlimited")
+        try expect(picker.label(forSegment: 0) == localized("1 hour"), "Infinity uses regular presets from now")
         try expect(model.endDate == nil && abs(unlimitedSize.height - activeSize.height) < 1,
                    "Infinity must omit the countdown and keep all settings on the same page")
         model.selectEndDate(EndTimeSelection.endOfWindow(from: model.currentDate).addingTimeInterval(-60)); model.applySettingsDraft()
         _ = try layout("maximum")
-        model.selectEndTimePreset(60); model.applySettingsDraft()
+        model.selectEndTimePreset(60)
+        try expect(model.endTimeIssue == .tooFar && !model.canApplySettingsDraft, "Extensions respect the last selectable date")
+        model.selectEndDate(model.currentDate.addingTimeInterval(3600))
+        model.applySettingsDraft()
         _ = try layout("active-restored")
         model.editAllowBattery(false)
         model.applySettingsDraft()
@@ -413,6 +436,101 @@ import SwiftUI
         model.message = nil
         try expectViewportHeight()
         try expect(activeSize.height > 0, "Active layout must be measurable")
+        defaults.set(10, forKey: "reminderMinutes")
+        let reminderModel = SessionModel(defaults: defaults, operations: operations, helper: helper)
+        var reminderEvent: SessionReminder.Event?
+        reminderModel.onReminderEvent = { reminderEvent = $0 }
+        reminderModel.editClosedLid(false)
+        reminderModel.selectEndTimePreset(60)
+        reminderModel.start()
+        fixture.now += 3_000
+        reminderModel.tick()
+        guard case .submit(let id) = reminderEvent else {
+            throw WakecupError(message: "Expected a reminder request")
+        }
+        try expect(reminderModel.completeReminderSubmission(id, accepted: false)
+                   && SessionFeedback.current(for: reminderModel, placement: .footer) == nil,
+                   "A rejected reminder must not create a footer notice")
+        reminderModel.stop()
+        let coordinator = SettingsMenu(model: reminderModel, showAbout: {}, showMCPSetup: {}, helperInteraction: .init(),
+                                       isMCPEnabled: { false }, setMCPEnabled: { _ in }).makeCoordinator()
+        let menu = coordinator.makeMenu()
+        guard let reminders = menu.item(withTitle: localized("Remind me before the session ends"))?.submenu else {
+            throw WakecupError(message: "Missing reminder submenu")
+        }
+        let warningKey = "Allow notifications in macOS…"
+        try expect(translations[warningKey] != nil && localized(warningKey) == translations[warningKey],
+                   "The permission warning must be localized")
+        var permissionRequests = 0
+        var settingsOpened = 0
+        reminderModel.timerPreferences.openNotificationSettings = { settingsOpened += 1 }
+        var permission = TimerPreferences.NotificationPermission.notDetermined
+        reminderModel.timerPreferences.notificationPermission = { permission }
+        reminderModel.timerPreferences.authorize = {
+            permissionRequests += 1
+            permission = .denied
+            return false
+        }
+        for denied in [false, true, true, false] {
+            permission = denied ? .denied : .authorized
+            coordinator.menuWillOpen(menu)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            coordinator.refresh()
+            let warnings = reminders.items.filter { $0.title == localized(warningKey) }
+            try expect(warnings.count == (denied ? 1 : 0) && warnings.allSatisfy { $0.isEnabled },
+                       "Offer a single link to notification settings only while access is denied")
+            try expect(reminders.items.allSatisfy { $0.isEnabled },
+                       "All reminder intervals and Off must stay available when notifications are denied")
+            if let warning = warnings.first {
+                let before = settingsOpened
+                reminders.performActionForItem(at: reminders.index(of: warning))
+                try expect(settingsOpened == before + 1, "The warning must open notification settings")
+            }
+            try expect(permissionRequests == 0 && reminders.items.filter { $0.state == .on }.map(\.tag) == [10],
+                       "Opening settings must preserve the interval without requesting access")
+        }
+        let visibleWindows = NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init)
+        let previousOpens = settingsOpened
+        permission = .notDetermined
+        reminders.performActionForItem(at: reminders.indexOfItem(withTag: 15))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        try expect(permissionRequests == 1 && settingsOpened == previousOpens
+                   && reminderModel.timerPreferences.reminderMinutes == 10
+                   && reminders.item(withTitle: localized(warningKey))?.isEnabled == true
+                   && NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init) == visibleWindows,
+                   "Declining the system prompt must keep the previous interval without another window")
+        reminders.performActionForItem(at: reminders.indexOfItem(withTag: 15))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        try expect(permissionRequests == 1 && settingsOpened == previousOpens + 1
+                   && reminderModel.timerPreferences.reminderMinutes == 10,
+                   "Choosing an interval after denial must open settings without overwriting the old value")
+        permission = .authorized
+        coordinator.menuWillOpen(menu)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        reminders.performActionForItem(at: reminders.indexOfItem(withTag: 15))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        try expect(permissionRequests == 1 && settingsOpened == previousOpens + 1
+                   && reminders.item(withTitle: localized(warningKey)) == nil
+                   && reminders.items.filter { $0.state == .on }.map(\.tag) == [15],
+                   "After granting permission, selecting an interval must save it directly")
+        reminderEvent = nil
+        reminderModel.start()
+        fixture.now += 45 * 60
+        reminderModel.tick()
+        guard case .submit(let first) = reminderEvent,
+              reminderModel.completeReminderSubmission(first, accepted: true) else {
+            throw WakecupError(message: "Expected the 15-minute reminder")
+        }
+        reminders.performActionForItem(at: reminders.indexOfItem(withTag: 5))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        try expect(reminderEvent == .withdraw(first) && !reminderModel.extendFromReminder(first),
+                   "Changing the interval must retire the previous notification immediately")
+        fixture.now += 10 * 60
+        reminderModel.tick()
+        guard case .submit(let second) = reminderEvent, second != first else {
+            throw WakecupError(message: "Expected a new reminder at five minutes for the same deadline")
+        }
+        reminderModel.stop()
         print("PASS: unified off/active controls, translated labels, dirty duration, Apply, action replacement, countdown, and inline feedback layout (\(language))")
     }
 

@@ -20,8 +20,13 @@ struct DurationPresetPicker: NSViewRepresentable {
         control.font = AppStyle.Font.controlLabel
         control.segmentStyle = .rounded
         control.segmentDistribution = .fillEqually
-        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        for (index, option) in presets.enumerated() { control.setTag(option.preset.rawValue, forSegment: index) }
+        // AppKit otherwise sizes all five segments from the longest "+…" label.
+        let rowWidth = MenuLayout.width - 2 * (AppStyle.Layout.panelInset + AppStyle.Layout.cardInset)
+        let segmentWidth = rowWidth / CGFloat(presets.count)
+        for (index, option) in presets.enumerated() {
+            control.setWidth(segmentWidth, forSegment: index)
+            control.setTag(option.preset.rawValue, forSegment: index)
+        }
         updateNSView(control, context: context)
         return control
     }
@@ -39,7 +44,9 @@ struct DurationPresetPicker: NSViewRepresentable {
     }
 
     private func title(for option: (preset: EndTimeSelection.Preset, title: String)) -> String {
-        option.preset == .indefinitely ? option.title : localized(option.title)
+        guard option.preset != .indefinitely else { return option.title }
+        let label = localized(option.title)
+        return model.presetsExtendTimer ? "+" + label : label
     }
 
     final class Coordinator: NSObject {

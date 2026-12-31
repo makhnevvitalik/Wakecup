@@ -62,15 +62,7 @@ final class SessionFiles {
         if geteuid() == 0, fchown(fd, owner, group) != 0 {
             throw WakecupError(message: "Не удалось установить владельца файла сеанса.")
         }
-        try data.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                let written = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
-                if written < 0 && errno == EINTR { continue }
-                guard written > 0 else { throw WakecupError(message: "Ошибка записи состояния сеанса.") }
-                offset += written
-            }
-        }
+        try writeAll(data, to: fd, failure: "Ошибка записи состояния сеанса.")
         guard fsync(fd) == 0, renameat(directory, temporary, directory, name) == 0 else {
             throw WakecupError(message: "Не удалось зафиксировать состояние сеанса.")
         }
@@ -119,5 +111,17 @@ final class SessionFiles {
         try files.write(SessionControl(), to: "control.json")
         try files.write(SessionStatus(phase: .preparing), to: "status.json")
         return files
+    }
+}
+
+func writeAll(_ data: Data, to fd: Int32, failure: String) throws {
+    try data.withUnsafeBytes { bytes in
+        var offset = 0
+        while offset < bytes.count {
+            let written = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+            if written < 0 && errno == EINTR { continue }
+            guard written > 0 else { throw WakecupError(message: failure) }
+            offset += written
+        }
     }
 }

@@ -33,8 +33,8 @@ final class PrivilegedHelperController: ObservableObject {
     private(set) var detail = ""
     private(set) var installationError: String?
 
-    var usesHelper: Bool { selected && state == .ready }
-    var installed: Bool { state != .missing }
+    var usesHelper: Bool { state.usesHelper(selected: selected) }
+    var installed: Bool { state.installed }
     init(defaults: UserDefaults = .standard, makeInstallationTask: ((Bool) throws -> Process)? = nil,
          inspectInstallation: (() throws -> Inspection)? = nil,
          requestInformation: ((@escaping (Result<HelperInformation, Error>) -> Void) -> Void)? = nil,

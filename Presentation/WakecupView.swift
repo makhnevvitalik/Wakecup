@@ -63,7 +63,7 @@ struct WakecupOptionsView: View {
     let model: SessionModel
     let configureDisplayShortcut: (Bool, @escaping (Bool) -> Void) -> Void
     let helperInteraction: HelperInteraction
-    var confirmThermalStopDisabled: (@escaping (SessionModel.ThermalStopConfirmation?) -> Void) -> Void = { $0(nil) }
+    var confirmThermalStopDisabled: (@escaping (ThermalStopConfirmation?) -> Void) -> Void = { $0(nil) }
 
     var body: some View {
         SessionOptionsView(model: model, configureDisplayShortcut: configureDisplayShortcut, helperInteraction: helperInteraction,

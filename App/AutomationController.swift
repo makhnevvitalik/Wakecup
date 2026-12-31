@@ -53,7 +53,7 @@ final class AutomationController {
     }
 
     func receive(_ envelope: AutomationEnvelope) -> AutomationReply {
-        guard envelope.viaMCP else { return execute(envelope.request) }
+        guard envelope.viaMCP else { return execute(envelope.request, viaMCP: false) }
         guard let mcpSession else {
             return AutomationReply(outcome: .rejected, message: "Enable MCP in the Wakecup settings menu.")
         }
@@ -63,12 +63,17 @@ final class AutomationController {
         guard envelope.mcpSession == mcpSession else {
             return AutomationReply(outcome: .rejected, message: "Reconnect the Wakecup MCP server.")
         }
-        return execute(envelope.request)
+        return execute(envelope.request, viaMCP: true)
     }
 
-    private func execute(_ request: AutomationRequest) -> AutomationReply {
+    private func execute(_ request: AutomationRequest, viaMCP: Bool) -> AutomationReply {
         do {
-            guard let result = describe(try perform(request)) else {
+            let operation = try perform(request)
+            if case .rejected(let issue) = operation, issue.cause == .recoveryRequired {
+                let hint = viaMCP ? "Use wakecup_restore_sleep in MCP." : "Use restore-sleep in the CLI."
+                return AutomationReply(outcome: .rejected, message: issue.text(using: { $0 }) + " " + hint, status: status())
+            }
+            guard let result = describe(operation) else {
                 return AutomationReply(outcome: .rejected,
                     message: "Disabling the thermal cutoff lets Wakecup continue the session even if macOS reports critical heat. The timer, battery cutoff, and built-in macOS protection remain active. Confirm the risk before retrying.",
                     status: status(), code: "confirmation_required")

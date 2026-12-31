@@ -81,7 +81,7 @@ import Foundation
         var failures: [String] = []
         defaults.set(true, forKey: "useInstalledHelper")
         var replies: [(Result<HelperInformation, Error>) -> Void] = []
-        var inspection = PrivilegedHelperController.Inspection(state: .ready, manifest: manifest)
+        let inspection = PrivilegedHelperController.Inspection(state: .ready, manifest: manifest)
         let cancelled = PrivilegedHelperController(defaults: defaults, makeInstallationTask: { _ in
             task("printf '%s' '-128'; exit 1")
         }, inspectInstallation: { inspection }, requestInformation: { replies.append($0) })

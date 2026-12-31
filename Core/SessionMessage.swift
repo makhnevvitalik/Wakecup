@@ -2,12 +2,16 @@ import Foundation
 
 /// Keeps notices independent of the selected UI language. Protocol reasons stay unchanged on disk.
 struct SessionMessage: ExpressibleByStringLiteral {
+    enum Cause { case thermalStop, thermalChangeFailed, recoveryRequired }
+
+    let cause: Cause?
     let key: String
     let arguments: [String]
     private let isReason: Bool
     private var followUps: [SessionMessage] = []
 
-    init(_ key: String, arguments: [String] = []) {
+    init(_ key: String, arguments: [String] = [], cause: Cause? = nil) {
+        self.cause = cause
         self.key = key
         self.arguments = arguments
         isReason = false
@@ -17,6 +21,7 @@ struct SessionMessage: ExpressibleByStringLiteral {
 
     /// Only known application reasons are translated; arbitrary system errors stay verbatim.
     init(reason: String) {
+        cause = nil
         key = reason
         arguments = []
         isReason = true

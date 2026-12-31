@@ -47,7 +47,7 @@ enum AutomationMCP {
         "until": ["type": "string", "description": "ISO-8601 end time with time zone"],
         "indefinite": ["type": "boolean", "const": true],
         "allowBattery": ["type": "boolean"],
-        "threshold": ["type": "integer", "minimum": 10, "maximum": 90],
+        "threshold": ["type": "integer", "minimum": BatteryThreshold.range.lowerBound, "maximum": BatteryThreshold.range.upperBound],
         "closedLid": ["type": "boolean"],
         "display": ["type": "string", "enum": ["mayTurnOff", "keepOn", "backlightOff"]]
     ]

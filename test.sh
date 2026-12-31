@@ -8,6 +8,9 @@ case "$#" in
 esac
 mkdir -p "$project_root/.build/module-cache"
 "$project_root/build.sh"
+swiftc "$project_root/Application/TimerPreferences.swift" "$project_root/Tests/TimerPreferencesTests.swift" \
+  -o "$project_root/.build/timer-preferences-tests" -module-cache-path "$project_root/.build/module-cache"
+"$project_root/.build/timer-preferences-tests"
 swiftc "$project_root/Core/PowerPolicy.swift" "$project_root/Core/SessionCore.swift" "$project_root/System/ProcessInspection.swift" \
   "$project_root/System/SystemPower.swift" "$project_root/Tests/CoreTests.swift" -framework IOKit \
   -o "$project_root/.build/core-tests" -module-cache-path "$project_root/.build/module-cache"

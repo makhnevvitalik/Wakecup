@@ -91,15 +91,7 @@ enum HelperInstaller {
         guard fd >= 0 else { throw WakecupError(message: "Could not stage a Wakecup helper file.") }
         defer { close(fd); unlink(temporary) }
         try HelperTrust.clearACL(descriptor: fd)
-        try data.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                let written = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
-                if written < 0, errno == EINTR { continue }
-                guard written > 0 else { throw WakecupError(message: "Could not write a Wakecup helper file.") }
-                offset += written
-            }
-        }
+        try writeAll(data, to: fd, failure: "Could not write a Wakecup helper file.")
         guard fchmod(fd, path == HelperConstants.executable ? 0o755 : 0o644) == 0,
               fsync(fd) == 0, rename(temporary, path) == 0 else {
             throw WakecupError(message: "Could not commit a Wakecup helper file.")

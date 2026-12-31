@@ -2,16 +2,38 @@ import AppKit
 import Combine
 import SwiftUI
 
-private final class GuideFeedback: ObservableObject {
+@MainActor private final class GuideFeedback: ObservableObject {
+    @Published var snapshot: SleepDiagnostics?
+    let read: () async -> SleepDiagnostics
+    private var task: Task<Void, Never>?
+
+    init(read: @escaping () async -> SleepDiagnostics) { self.read = read }
+
+    func refresh() {
+        reset()
+        task = Task { [weak self, read] in
+            let snapshot = await read()
+            guard !Task.isCancelled else { return }
+            self?.snapshot = snapshot
+        }
+    }
+
+    func reset() {
+        task?.cancel()
+        task = nil
+        snapshot = nil
+    }
+
     @Published var openFailed = false
 }
 
-final class SleepHelpWindowController: NSObject, NSWindowDelegate {
+@MainActor final class SleepHelpWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
-    private let feedback = GuideFeedback()
+    private let feedback: GuideFeedback
     private var languageObserver: AnyCancellable?
 
-    override init() {
+    init(read: @escaping () async -> SleepDiagnostics) {
+        feedback = GuideFeedback(read: read)
         super.init()
         languageObserver = AppLocalization.shared.$language.sink { [weak self] _ in
             DispatchQueue.main.async { self?.window?.title = SleepRecoveryGuide.title }
@@ -31,12 +53,16 @@ final class SleepHelpWindowController: NSObject, NSWindowDelegate {
             helpWindow.center()
             window = helpWindow
         }
+        feedback.refresh()
         window?.title = SleepRecoveryGuide.title
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
 
-    func windowWillClose(_ notification: Notification) { feedback.openFailed = false }
+    func windowWillClose(_ notification: Notification) {
+        feedback.reset()
+        feedback.openFailed = false
+    }
 }
 
 private struct SleepHelpView: View {
@@ -46,6 +72,7 @@ private struct SleepHelpView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text(SleepRecoveryGuide.title).font(Font(AppStyle.Font.windowTitle))
+                diagnostics
                 Text(SleepRecoveryGuide.introduction).font(Font(AppStyle.Font.body))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(SleepRecoveryGuide.sections.indices, id: \.self) { index in
@@ -82,6 +109,46 @@ private struct SleepHelpView: View {
                 }
             }.textSelection(.enabled).padding(.horizontal, AppStyle.Layout.windowInset).padding(.vertical, AppStyle.Layout.windowTopInset)
         }.frame(minWidth: 460, minHeight: 340)
+    }
+
+    private var diagnostics: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text(localized("Sleep status")).font(Font(AppStyle.Font.sectionTitle))
+                Spacer()
+                Button(localized("Check again"), action: feedback.refresh)
+                    .buttonStyle(.link).disabled(feedback.snapshot == nil)
+            }
+            if let snapshot = feedback.snapshot {
+                if let flag = snapshot.sleepDisabled {
+                    Text(localized(flag ? "System-wide sleep prevention is on." : "System-wide sleep prevention is off."))
+                } else {
+                    diagnosticError("Could not check the system sleep setting.")
+                }
+                if let blockers = snapshot.blockers {
+                    Text(localized(blockers.wakecup ? "Wakecup is preventing idle sleep." : "Wakecup is not preventing idle sleep."))
+                    if blockers.others.isEmpty {
+                        Text(localized("No other processes are requesting that the Mac stay awake."))
+                    } else {
+                        Text(localized("Other processes preventing sleep")).font(Font(AppStyle.Font.sectionTitle))
+                            .padding(.top, 4)
+                        Text(verbatim: blockers.others.joined(separator: ", "))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    diagnosticError("Could not check which processes are preventing sleep.")
+                }
+            } else {
+                Text(localized("Checking sleep status…")).foregroundStyle(.secondary)
+            }
+        }
+        .font(Font(AppStyle.Font.body))
+        .padding(12)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func diagnosticError(_ key: String) -> some View {
+        Text(localized(key)).foregroundStyle(Color(nsColor: AppStyle.Color.error))
     }
 
     private func openGuideSeparately() {

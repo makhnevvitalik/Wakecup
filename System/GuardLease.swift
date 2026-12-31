@@ -113,15 +113,7 @@ final class GuardLease {
         let fd = openat(directory, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw WakecupError(message: "Could not save the system sleep owner.") }
         defer { close(fd); unlinkat(directory, temporary, 0) }
-        try data.withUnsafeBytes { bytes in
-            var offset = 0
-            while offset < bytes.count {
-                let written = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
-                if written < 0, errno == EINTR { continue }
-                guard written > 0 else { throw WakecupError(message: "Could not save the system sleep owner.") }
-                offset += written
-            }
-        }
+        try writeAll(data, to: fd, failure: "Could not save the system sleep owner.")
         guard fsync(fd) == 0, renameat(directory, temporary, directory, "owner.json") == 0 else {
             throw WakecupError(message: "Could not save the system sleep owner.")
         }

@@ -429,7 +429,7 @@ import ServiceManagement
                    "Apply must honor one-use consent without saving it")
         model.selectThermalStopLevel(.critical) { _ in }
         model.applySettingsDraft()
-        var pendingConsent: ((SessionModel.ThermalStopConfirmation?) -> Void)?
+        var pendingConsent: ((ThermalStopConfirmation?) -> Void)?
         model.selectThermalStopLevel(.disabled) { pendingConsent = $0 }
         try expect(pendingConsent != nil, "The warning must wait for a decision")
         model.stop()
@@ -551,7 +551,7 @@ import ServiceManagement
         model.editClosedLid(false)
         model.start()
         model.selectThermalStopLevel(.serious) { _ in }
-        var respond: ((SessionModel.ThermalStopConfirmation?) -> Void)?
+        var respond: ((ThermalStopConfirmation?) -> Void)?
         model.selectThermalStopLevel(.disabled) { respond = $0 }
         let applied = automation.receive(.init(request: .init(action: .setThermalStop, thermalStopLevel: .serious), viaMCP: false))
         try expect(respond != nil && applied.outcome == .completed && model.selectedThermalStopLevel == .serious,
@@ -589,7 +589,7 @@ import ServiceManagement
         model.editClosedLid(false)
         model.start()
         model.editThreshold(30)
-        var respond: ((SessionModel.ThermalStopConfirmation?) -> Void)?
+        var respond: ((ThermalStopConfirmation?) -> Void)?
         model.selectThermalStopLevel(.disabled) { respond = $0 }
         model.discardSettingsDraft()
         respond?(.remember)
@@ -691,7 +691,314 @@ import ServiceManagement
         try expect(model.phase == .active, "An aborted installation must allow sessions again")
     }
 
+    private static func timerPreferencesAndNotifications() throws {
+        let env = try SessionTestEnvironment()
+        let defaults = env.defaults
+        let preferences = TimerPreferences(defaults: defaults)
+        try expect(preferences.format == .compact && preferences.reminderMinutes == 0, "Notifications must be opt-in")
+        defaults.set(false, forKey: "showRemaining")
+        let migrated = TimerPreferences(defaults: defaults)
+        try expect(migrated.format == .compact, "An old visibility preference must not hide the timer")
+        migrated.format = .full
+        defaults.set(10, forKey: "reminderMinutes")
+        let model = env.model()
+        try expect(model.timerPreferences.format == .full, "The selected format must persist")
+        var events = [SessionReminder.Event]()
+        model.onReminderEvent = { events.append($0) }
+        model.showInMenuBar = false
+        model.editClosedLid(false)
+        model.selectEndTimePreset(60)
+        model.start()
+        try expect(events.isEmpty, "Do not alert at start")
+        env.time = 4_001
+        model.tick()
+        guard case .submit(let id) = events.last else { throw WakecupError(message: "Missing reminder with hidden icon") }
+        model.tick()
+        try expect(!model.extendFromReminder(id) && events.count == 1,
+                   "A pending submission cannot extend the timer or submit twice")
+        try expect(model.completeReminderSubmission(id, accepted: true), "The current request must be accepted")
+        model.tick()
+        try expect(events.count == 1 && !model.extendFromReminder(UUID()), "No duplicates or stale actions")
+        model.selectEndTimePreset(180)
+        try expect(model.extendFromReminder(id), "A reminder must still work with an unapplied timer extension")
+        model.tick()
+        try expect(model.deadline == 8_200 && events == [.submit(id), .withdraw(id)] && !model.extendFromReminder(id),
+                   "Extend once, retire the old notification and rearm for the new deadline")
+        try expect(model.durationEditDirty && model.selectedEndDate == model.endDate?.addingTimeInterval(10_800),
+                   "Keep the proposed three hours relative to the extended timer until Apply")
+        model.discardSettingsDraft()
+        try expect(model.deadline == 8_200, "Cancel must preserve the extension from the notification")
+        env.time = 7_600
+        model.tick()
+        guard case .submit(let second) = events.last else { throw WakecupError(message: "Did not rearm") }
+        try expect(model.completeReminderSubmission(second, accepted: true), "New deadlines get a new reminder")
+        model.stop()
+        try expect(events.last == .withdraw(second) && !model.extendFromReminder(second), "A stopped timer must stay stopped")
+        var reminder = SessionReminder()
+        try expect(reminder.update(deadline: nil, now: 0, minutes: 10) == nil
+            && reminder.update(deadline: 600, now: 0, minutes: 10) == nil
+            && reminder.update(deadline: 600, now: 1, minutes: 10) == nil, "Short and indefinite sessions stay quiet")
+        try expect(reminder.update(deadline: 700, now: 1, minutes: 10) == nil
+            && reminder.update(deadline: 700, now: 101, minutes: 0) == nil, "Switching off cancels an armed reminder")
+        print("PASS: reminder delivery, extension, expiry and countdown preferences")
+    }
+
+    private static func reminderExtensionFeedback() throws {
+        enum Reply: CaseIterable { case accepted, rejected, expired, timeout, unreadable, thermal }
+        for reply in Reply.allCases {
+            let env = try SessionTestEnvironment()
+            env.defaults.set(10, forKey: "reminderMinutes")
+            let model = env.model()
+            var event: SessionReminder.Event?
+            model.onReminderEvent = { event = $0 }
+            var shown: [String?] = []
+            model.showRequested = { [weak model] in
+                shown.append(model?.settingsNotice?.message.key ?? model?.sessionNotice?.message.key)
+            }
+            model.start()
+            try env.publish(.active)
+            model.tick()
+            env.time = 4_000
+            try env.publish(.active)
+            model.tick()
+            guard case .submit(let id) = event else { throw WakecupError(message: "Missing reminder") }
+            try expect(model.completeReminderSubmission(id, accepted: true), "System accepted the reminder")
+            if reply == .expired { env.time = 4_599.9 }
+            try expect(model.extendFromReminder(id) && model.settingsApplying && shown.isEmpty,
+                       "Wait for the guardian before reporting an extension failure")
+            switch reply {
+            case .accepted:
+                try env.publishSettings(revision: 1, mode: .battery, threshold: 20, deadline: 8_200)
+                model.tick()
+                try expect(model.deadline == 8_200 && shown.isEmpty, "A confirmed extension must stay quiet")
+                model.editThreshold(35)
+                model.applySettingsDraft()
+                try env.publishSettings(revision: 2, mode: .battery, threshold: 20, deadline: 8_200, error: "Rejected")
+                model.tick()
+                try expect(model.settingsMessage != nil && shown.isEmpty, "An unrelated failure must not reopen the panel")
+                continue
+            case .rejected:
+                try env.publishSettings(revision: 1, mode: .battery, threshold: 20, deadline: 4_600, error: "Rejected")
+            case .expired:
+                env.time = 4_600
+                var status = SessionStatus(phase: .stopped)
+                status.setTermination(.expired)
+                try env.sessions.last!.write(status, to: "status.json")
+            case .timeout:
+                env.time += 9
+                try env.publish(.active)
+                model.tick()
+                try expect(model.phase == .stopping, "An unconfirmed extension must stop safely")
+                try env.publish(.stopped, restored: true)
+            case .unreadable:
+                try env.publish(.unknown)
+            case .thermal:
+                var status = SessionStatus(phase: .stopped, sleepRestored: true)
+                status.setTermination(.thermal)
+                try env.sessions.last!.write(status, to: "status.json")
+            }
+            model.tick()
+            model.tick()
+            guard case .rejected(let issue) = model.settingsResult else { throw WakecupError(message: "Missing rejection") }
+            try expect(shown == [issue.key], "Show the reason once when an extension fails: \(reply)")
+            if reply == .expired {
+                try expect(issue.key == "The timer ended before Wakecup could extend the session.",
+                           "Do not claim the old settings are still active after expiry")
+            } else if reply == .timeout {
+                try expect(issue.key == "Wakecup could not confirm the extension and stopped the session.",
+                           "Explain why the timer stopped after an unconfirmed extension")
+            } else if reply == .thermal {
+                try expect(model.message?.cause == .thermalStop && model.settingsNotice == nil,
+                           "Show only the thermal stop reason if it interrupted the extension")
+            }
+        }
+    }
+
+    private static func extensionPreservesPreset() throws {
+        for fromReminder in [true, false] {
+            let env = try SessionTestEnvironment()
+            env.defaults.set(10, forKey: "reminderMinutes")
+            let model = env.model()
+            var event: SessionReminder.Event?
+            model.onReminderEvent = { event = $0 }
+            model.editClosedLid(false)
+            model.start()
+            env.time = 4_000
+            model.tick()
+            if fromReminder {
+                guard case .submit(let id) = event else { throw WakecupError(message: "Missing reminder") }
+                try expect(model.completeReminderSubmission(id, accepted: true) && model.extendFromReminder(id),
+                           "The notification must extend the timer")
+            } else {
+                model.selectEndTimePreset(60)
+                model.applySettingsDraft()
+            }
+            try expect(model.deadline == 8_200, "Both actions must add an hour to the running timer")
+            model.stop()
+            env.time = 8_170
+            model.tick()
+            try expect(model.selectedEndTimePreset == .oneHour && (try model.selectedDuration()) == 3_600,
+                       "The next start must offer a full hour rather than the previous deadline")
+            model.start()
+            try expect(model.remaining == 3_600, "Restarting must not inherit the 30 seconds left on the old timer")
+            model.stop()
+        }
+    }
+
+    private static func rejectedAndStaleReminders() throws {
+        let env = try SessionTestEnvironment()
+        env.defaults.set(10, forKey: "reminderMinutes")
+        let model = env.model()
+        var events = [SessionReminder.Event]()
+        model.onReminderEvent = { events.append($0) }
+        model.editClosedLid(false)
+        model.start()
+        env.time = 4_000
+        model.tick()
+        guard case .submit(let first) = events.last else { throw WakecupError(message: "Missing reminder") }
+        try expect(model.completeReminderSubmission(first, accepted: false),
+                   "A failed submission must finish the current request")
+        model.tick()
+        try expect(!model.extendFromReminder(first) && events.count == 1 && model.deadline == 4_600,
+                   "A rejected request must neither retry on every tick nor affect the timer")
+        model.selectEndTimePreset(60)
+        model.applySettingsDraft()
+        try expect(events.count == 1, "A new deadline must rearm without sending immediately")
+        env.time = 7_600
+        model.tick()
+        guard case .submit(let second) = events.last, second != first else { throw WakecupError(message: "Missing next reminder") }
+        model.selectEndTimePreset(60)
+        model.applySettingsDraft()
+        try expect(!model.completeReminderSubmission(second, accepted: true) && !model.extendFromReminder(second),
+                   "An obsolete success must be withdrawn and cannot act on a different deadline")
+        env.time = 11_200
+        model.tick()
+        guard case .submit(let third) = events.last, third != second else { throw WakecupError(message: "Missing third reminder") }
+        model.stop()
+        try expect(!model.completeReminderSubmission(third, accepted: false),
+                   "A late failure must not replace the session's stop reason")
+    }
+
+    private static func discardIdleEditPreservesTime() throws {
+        for minutes in [180, 0] {
+            let env = try SessionTestEnvironment()
+            let model = env.model()
+            model.editClosedLid(false)
+            model.selectEndTimePreset(minutes)
+            let selected = model.selectedEndDate
+            model.setEndTimeInputInvalid(true)
+            env.time += 60
+            model.discardSettingsDraft()
+            try expect(model.durationInputIsValid && model.selectedEndDate == selected,
+                       "Dismissing incomplete input must preserve the idle preset and its exact endpoint")
+            model.start()
+            try expect(model.deadline == (minutes == 0 ? nil : 11_800), "Start must use the visible idle choice")
+            model.stop()
+        }
+    }
+
+    private static func rejectedHandoffClearsEdits() throws {
+        let env = try SessionTestEnvironment()
+        let model = env.model()
+        model.editClosedLid(false)
+        model.start()
+        model.editClosedLid(true)
+        model.editThreshold(50)
+        model.selectEndTimePreset(180)
+        env.thermalState = .critical
+        model.applySettingsDraft()
+        try expect(model.phase == .failed && !model.hasSettingsDraft && !model.selectedClosedLid
+                   && model.selectedThreshold == 20 && model.selectedEndTimePreset == .oneHour,
+                   "Heat detected during handoff must discard every uncommitted setting")
+        env.thermalState = .nominal
+        model.start()
+        try expect(model.phase == .active && !model.closedLid && model.threshold == 20 && model.remaining == 3600,
+                   "The following start must use the settings shown after a failed handoff")
+        model.stop()
+    }
+
+    private static func reminderSeesConfirmedDeadline() throws {
+        let env = try SessionTestEnvironment()
+        env.defaults.set(10, forKey: "reminderMinutes")
+        let model = env.model()
+        var events = [SessionReminder.Event]()
+        model.onReminderEvent = { events.append($0) }
+        model.start()
+        try env.publish(.active, deadline: 1_601)
+        model.tick()
+        model.selectEndDate(model.currentDate.addingTimeInterval(3600))
+        model.selectDisplayMode(.keepOn)
+        model.applySettingsDraft()
+        env.time += 1
+        try env.publishSettings(revision: 1, mode: .battery, threshold: 20, deadline: 4_600)
+        model.tick()
+        try expect(model.deadline == 4_600 && model.displayMode == .keepOn && events.isEmpty,
+                   "A timer and display acknowledgement must never deliver a reminder for the old deadline")
+        model.stop()
+    }
+
+    private static func externalTimerChangeDuringEdit() throws {
+        let env = try SessionTestEnvironment()
+        let model = env.model()
+        let controller = AutomationController(model: model, defaults: env.defaults)
+        model.editClosedLid(false)
+        model.start()
+        model.selectEndTimePreset(60)
+        let adjusted = controller.receive(.init(request: .init(action: .adjust, seconds: 7200), viaMCP: false))
+        try expect(adjusted.outcome == .completed && model.remaining == 10800
+            && model.selectedEndDate == model.endDate?.addingTimeInterval(3600),
+            "An extension must follow the deadline confirmed by automation")
+        model.applySettingsDraft()
+        try expect(model.remaining == 14400, "Apply must extend the new deadline, never shorten it")
+        let fixed = model.currentDate.addingTimeInterval(20000)
+        model.selectEndDate(fixed)
+        _ = controller.receive(.init(request: .init(action: .adjust, seconds: 600), viaMCP: false))
+        try expect(model.selectedEndDate == fixed, "Automation must preserve an explicitly entered clock time")
+        model.selectEndTimePreset(180)
+        model.discardSettingsDraft()
+        env.thermalState = .critical
+        _ = controller.receive(.init(request: .init(action: .configure, closedLid: true), viaMCP: false))
+        try expect(model.phase == .failed && model.selectedEndTimePreset != .threeHours,
+            "An interrupted handoff must not reinstate a discarded extension")
+    }
+
+    private static func activePresetsExtendAppliedEnd() throws {
+        let env = try SessionTestEnvironment()
+        let model = env.model()
+        model.editClosedLid(false)
+        model.start()
+        env.time += 1200
+        model.tick()
+        model.selectEndTimePreset(60)
+        try expect(model.deadline == 4600 && model.selectedEndDate == model.endDate?.addingTimeInterval(3600),
+                   "The plus preset must preview an extension of the current endpoint")
+        model.selectEndTimePreset(180)
+        try expect(model.selectedEndDate == model.endDate?.addingTimeInterval(10800),
+                   "Selecting a different segment must replace the proposed extension")
+        model.discardSettingsDraft()
+        try expect(model.selectedEndDate == model.endDate && !model.hasSettingsDraft, "Cancel must preserve the timer")
+        model.selectEndTimePreset(60)
+        env.time += 30
+        model.applySettingsDraft()
+        try expect(model.deadline == 8200, "Delaying Apply must not shift the proposed endpoint")
+        model.selectEndTimePreset(0)
+        model.applySettingsDraft()
+        model.selectEndTimePreset(60)
+        model.applySettingsDraft()
+        try expect(model.remaining == 3600, "An unlimited session must accept a finite preset from now")
+        model.stop()
+    }
+
     private static func run() throws {
+        try extensionPreservesPreset()
+        try reminderExtensionFeedback()
+        try discardIdleEditPreservesTime()
+        try rejectedHandoffClearsEdits()
+        try reminderSeesConfirmedDeadline()
+        try activePresetsExtendAppliedEnd()
+        try externalTimerChangeDuringEdit()
+        try timerPreferencesAndNotifications()
+        try rejectedAndStaleReminders()
         try idleConfigureReportsPartialApplication(viaMCP: false)
         try idleConfigureReportsPartialApplication(viaMCP: true)
         try rejectedStartPreservesLastSettingsResult(viaMCP: false)
@@ -771,6 +1078,8 @@ import ServiceManagement
             throw WakecupError(message: "Late helper restoration left recovery stuck")
         }
         print("PASS: helper timeout followed by late restoration clears recovery without authorization")
+        try restartUsesRestoredDisplayMode()
+        try coordinatedSettings()
         try helperReadinessGate()
         try helperStatusDoesNotRestartCheck()
         try thermalStopCancelsLidRestart()
@@ -950,6 +1259,11 @@ private extension SessionModelTests {
         try expect(cannotStop.outcome == .rejected && cannotStart.outcome == .rejected
                    && cannotStop.message?.contains("restore-sleep") == true && cannotStart.message == cannotStop.message,
                    "Stop and start must both report required sleep recovery")
+        recoveryControl.mcpEnabled = true
+        let token = recoveryControl.receive(.init(request: .init(action: .status), viaMCP: true)).mcpSession
+        let mcpStop = recoveryControl.receive(.init(request: .init(action: .stop), viaMCP: true, mcpSession: token))
+        try expect(mcpStop.message?.contains("wakecup_restore_sleep") == true && mcpStop.message?.contains("restore-sleep") == false
+                   && cannotStop.message?.contains("wakecup_restore_sleep") == false, "Only show the current adapter's recovery command")
         let sent = recoveryControl.receive(.init(request: .init(action: .restoreSleep), viaMCP: false))
         try expect(sent.outcome == .pending && recovery.needsRecovery, "A guardian stop request is not confirmed recovery")
         let status = recoveryControl.receive(.init(request: .init(action: .status), viaMCP: false)).status
@@ -1926,6 +2240,8 @@ private extension SessionModelTests {
             ("guardian exit", restartWaitsForGuardianExit),
             ("restart authorization refusal", restartAuthorizationRefusal),
             ("lid safety", modeChangeRequiresOpenLid),
+            ("late heartbeat", lateHeartbeat),
+            ("power during authorization", powerDuringRestart),
             ("authorization expiry", restartExpiryDuringAuthorization),
             ("restart stop", stopCancelsModeRestart)
         ]
@@ -2189,16 +2505,16 @@ private extension SessionModelTests {
         model.applySettingsDraft()
         let files = environment.sessions.last!
         let update = try files.read("control.json", as: SessionControl.self).update!
-        try expect(update.revision == 1 && update.threshold == 35 && update.deadline == 11_800,
+        try expect(update.revision == 1 && update.threshold == 35 && update.deadline == 15_400,
             "One Apply must send the new timer and threshold in the same revision")
         model.selectEndDate(model.currentDate.addingTimeInterval(660))
         model.editThreshold(40)
         model.applySettingsDraft()
         try expect(try files.read("control.json", as: SessionControl.self).update == update,
             "Edits while waiting for the helper must not send a second request")
-        try environment.publishSettings(revision: update.revision, mode: .battery, threshold: 35, deadline: 11_800)
+        try environment.publishSettings(revision: update.revision, mode: .battery, threshold: 35, deadline: 15_400)
         model.tick()
-        try expect(model.deadline == 11_800 && model.threshold == 35 && !model.settingsApplying && !model.hasSettingsDraft,
+        try expect(model.deadline == 15_400 && model.threshold == 35 && !model.settingsApplying && !model.hasSettingsDraft,
             "Acknowledgement must make both settings effective and close the draft")
         let savedData = environment.defaults.data(forKey: "endTimeChoice")!
         let saved = try JSONDecoder().decode(EndTimeSelection.Choice.self, from: savedData)
@@ -2331,6 +2647,10 @@ private extension SessionModelTests {
                 try expect(model.phase == .failed && !model.isRestarting && model.closedLid && environment.sessions.count == 1
                     && !environment.assertionsActive && !model.needsRecovery,
                     "Guardian exit timeout must stop safely without creating another session or losing restoration confirmation")
+                let automation = AutomationController(model: model, defaults: environment.defaults)
+                let status = automation.receive(.init(request: .init(action: .status), viaMCP: false)).status
+                try expect(status?.phase == "failed" && status?.endTime == nil && status?.remainingSeconds == nil,
+                           "A failed handoff must not report a timer that no longer runs")
                 try expect(model.message == nil && !model.showsSettingsActions
                     && model.settingsMessage?.key == "The previous guardian has not exited. Wakecup could not apply the change.",
                     "A restart timeout must show its specific error only in the footer")
@@ -2390,6 +2710,54 @@ private extension SessionModelTests {
                     "Stopping with an unapplied draft must clear its error")
 
             }
+        }
+    }
+
+    static func lateHeartbeat() throws {
+        let status = SessionStatus(phase: .active)
+        var heartbeat = GuardianHeartbeat()
+        try expect(heartbeat.beginProbe(at: 100), "First probe")
+        heartbeat.completeProbe(responsive: true, at: 100)
+        try expect(heartbeat.beginProbe(at: 120) && heartbeat.isResponding(status, at: 120),
+                   "A delayed tick must wait for the in-flight response")
+        heartbeat.completeProbe(responsive: true, at: 121)
+        try expect(heartbeat.isResponding(status, at: 122), "Successful response must refresh liveness")
+        try expect(heartbeat.beginProbe(at: 140) && heartbeat.isResponding(status, at: 140) && !heartbeat.isResponding(status, at: 142),
+                   "A blocked probe must not keep the session alive forever")
+        heartbeat.completeProbe(responsive: false, at: 142)
+        try expect(!heartbeat.isResponding(status, at: 142), "No grace after failure")
+        try expect(heartbeat.beginProbe(at: 144) && !heartbeat.isResponding(status, at: 144),
+                   "Repeated probes cannot extend the same stale sample")
+        heartbeat.completeProbe(responsive: true, at: 145)
+        try expect(heartbeat.beginProbe(at: 149) && heartbeat.isResponding(status, at: 170),
+                   "Let a callback queued behind a main-thread stall run before stopping")
+        heartbeat.completeProbe(responsive: true, at: 170)
+        try expect(heartbeat.isResponding(status, at: 171), "A queued fresh reply must restore normal monitoring")
+    }
+
+    static func powerDuringRestart() throws {
+        for battery in [true, false] {
+            let env = try SessionTestEnvironment()
+            let model = env.model()
+            model.editClosedLid(false)
+            model.editAllowBattery(battery)
+            model.start()
+            model.editClosedLid(true)
+            model.applySettingsDraft()
+            try expect(model.isRestarting && env.assertionsActive, "Hold sleep prevention while waiting for authorization")
+            env.power = PowerState(onAC: false, percent: battery ? 20 : 80)
+            model.tick()
+            try expect(!model.isRestarting && !env.assertionsActive && env.authorizationCancellations == 1,
+                       "Power restriction during handoff must release sleep prevention immediately")
+            try expect(try env.sessions.last!.read("control.json", as: SessionControl.self).stop, "Persist cancellation")
+            try env.publish(.active)
+            env.authorizationReplies[0](CommandOutput(status: 0, text: ""))
+            model.tick()
+            try expect(model.phase == .stopping && !env.assertionsActive, "Late authorization must not restore the session")
+            try env.publish(.stopped, restored: true)
+            model.tick()
+            let reason: PowerRestriction = battery ? .lowCharge(20) : .chargerRequired
+            try expect(model.phase == .idle && model.message?.arguments == [reason.reason], "Preserve the power stop reason")
         }
     }
 
@@ -2457,5 +2825,50 @@ private extension SessionModelTests {
         try expect(abs(model.endDate!.timeIntervalSince(expected)) < 0.05,
                    "The end time must use the authoritative clock without rounding remaining seconds")
         model.stop()
+    }
+}
+
+private extension SessionModelTests {
+    static func restartUsesRestoredDisplayMode() throws {
+        for delayed in [false, true] {
+            let env = try SessionTestEnvironment()
+            var ops = env.operations
+            var restored: ((Result<Bool, Error>) -> Void)?
+            ops.enterBacklight = { _, complete in complete(.success(()), true) }
+            ops.restoreBacklight = { _, complete in restored = complete }
+            let model = SessionModel(defaults: env.defaults, operations: ops, helper: isolatedHelper(env.defaults))
+            try model.setDisplayShortcut(.init(functionNumber: 1, modifiers: DisplayShortcut.command))
+            model.editClosedLid(false)
+            model.selectDisplayMode(.backlightOff)
+            model.start()
+            env.time += 11
+            model.tick()
+            try expect(model.isBacklightOff, "Start with a dark screen")
+            model.editClosedLid(true)
+            model.applySettingsDraft()
+            try expect(model.waitingForPassword, "The handoff must wait for authorization")
+            model.restoreBrightness()
+            if !delayed { restored?(.success(true)) }
+            try env.publish(.active)
+            model.tick()
+            if delayed { restored?(.success(true)) }
+            try expect(model.phase == .active && model.displayMode == .mayTurnOff && !model.isBacklightOff
+                       && env.assertionDisplays.last == false, "Restoring brightness across authorization must allow display sleep")
+        }
+    }
+
+    static func coordinatedSettings() throws {
+        let env = try SessionTestEnvironment()
+        let model = env.model()
+        model.editClosedLid(false)
+        model.start()
+        var snapshots: [Double] = []
+        model.statusDidChange = { [weak model] in
+            if let model { snapshots.append(model.threshold) }
+        }
+        try model.applySettings(endTime: .duration(seconds: 600), closedLid: nil, allowBattery: nil,
+                                threshold: 35, displayMode: nil, starting: false)
+        try expect(snapshots == [35] && model.remaining == 600 && env.defaults.double(forKey: "threshold") == 35,
+                   "Only the final applied settings may be announced")
     }
 }

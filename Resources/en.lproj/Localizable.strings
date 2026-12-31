@@ -126,8 +126,6 @@ When this is off, Wakecup only works while external power is connected. Unpluggi
 	<string>Session state is too large.</string>
 	<key>Show in Menu Bar</key>
 	<string>Show in Menu Bar</string>
-	<key>Show remaining time in menu bar</key>
-	<string>Show remaining time in menu bar</string>
 	<key>Sleep is already disabled by a system setting. Wakecup will not change an existing setting.</key>
 	<string>Sleep is already disabled by a system setting. Wakecup will not change an existing setting.</string>
 	<key>Sleep is already disabled by another setting. The session was not started.</key>
@@ -567,6 +565,10 @@ You can switch back to password requests or remove the helper in Wakecup Setting
 	<string>The Wakecup timer ended. “Keep awake with lid closed” was not changed.</string>
 	<key>Could not confirm the new settings.</key>
 	<string>Could not confirm the new settings.</string>
+	<key>The timer ended before Wakecup could extend the session.</key>
+	<string>The timer ended before Wakecup could extend the session.</string>
+	<key>Wakecup could not confirm the extension and stopped the session.</key>
+	<string>Wakecup could not confirm the extension and stopped the session.</string>
 	<key>Display backlight</key>
 	<string>Display backlight</string>
 	<key>May turn off</key>
@@ -1090,5 +1092,49 @@ During installation, macOS asks for administrator permission. Your password is n
 	<string>Could not verify the update to version %@.</string>
 	<key>The repository or a public release has not been published yet.</key>
 	<string>No public releases yet.</string>
+	<key>Restore normal sleep first.</key>
+	<string>Restore normal sleep first.</string>
+	<key>Check again</key>
+	<string>Check again</string>
+	<key>Sleep status</key>
+	<string>Sleep status</string>
+	<key>System-wide sleep prevention is on.</key>
+	<string>System-wide sleep prevention is on.</string>
+	<key>System-wide sleep prevention is off.</key>
+	<string>System-wide sleep prevention is off.</string>
+	<key>Could not check the system sleep setting.</key>
+	<string>Could not check the system sleep setting.</string>
+	<key>Wakecup is preventing idle sleep.</key>
+	<string>Wakecup is preventing idle sleep.</string>
+	<key>Wakecup is not preventing idle sleep.</key>
+	<string>Wakecup is not preventing idle sleep.</string>
+	<key>No other processes are requesting that the Mac stay awake.</key>
+	<string>No other processes are requesting that the Mac stay awake.</string>
+	<key>Other processes preventing sleep</key>
+	<string>Other processes preventing sleep</string>
+	<key>Could not check which processes are preventing sleep.</key>
+	<string>Could not check which processes are preventing sleep.</string>
+	<key>Checking sleep status…</key>
+	<string>Checking sleep status…</string>
+	<key>Time remaining in menu bar</key>
+	<string>Time remaining in menu bar</string>
+	<key>Compact (%@)</key>
+	<string>Compact (%@)</string>
+	<key>Full (%@)</key>
+	<string>Full (%@)</string>
+	<key>Remind me before the session ends</key>
+	<string>Remind me before the session ends</string>
+	<key>Off</key>
+	<string>Off</string>
+	<key>%d min</key>
+	<string>%d min</string>
+	<key>Allow notifications in macOS…</key>
+	<string>Allow notifications in macOS…</string>
+	<key>Extend by 1 hour</key>
+	<string>Extend by 1 hour</string>
+	<key>Your Wakecup session is ending soon</key>
+	<string>Your Wakecup session is ending soon</string>
+	<key>Your Mac can sleep again when the timer ends.</key>
+	<string>Your Mac can sleep again when the timer ends.</string>
 </dict>
 </plist>

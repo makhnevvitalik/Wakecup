@@ -5,7 +5,7 @@ struct SessionOptionsView: View {
     @ObservedObject var model: SessionModel
     let configureDisplayShortcut: (Bool, @escaping (Bool) -> Void) -> Void
     let helperInteraction: HelperInteraction
-    let confirmThermalStopDisabled: (@escaping (SessionModel.ThermalStopConfirmation?) -> Void) -> Void
+    let confirmThermalStopDisabled: (@escaping (ThermalStopConfirmation?) -> Void) -> Void
     @ObservedObject private var localization = AppLocalization.shared
     var body: some View {
         StopTimeCard(model: model)

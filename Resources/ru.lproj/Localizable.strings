@@ -126,8 +126,6 @@
 	<string>Слишком большой объём данных о состоянии режима.</string>
 	<key>Show in Menu Bar</key>
 	<string>Показывать в строке меню</string>
-	<key>Show remaining time in menu bar</key>
-	<string>Остаток времени в строке меню</string>
 	<key>Sleep is already disabled by a system setting. Wakecup will not change an existing setting.</key>
 	<string>Сон уже отключён системной настройкой. Wakecup не будет менять чужое состояние.</string>
 	<key>Sleep is already disabled by another setting. The session was not started.</key>
@@ -567,6 +565,10 @@ Wakecup не меняет таймеры сна, выключения экран
 	<string>Таймер истёк. Режим с закрытой крышкой не изменился.</string>
 	<key>Could not confirm the new settings.</key>
 	<string>Не удалось подтвердить новые настройки.</string>
+	<key>The timer ended before Wakecup could extend the session.</key>
+	<string>Таймер истёк до того, как Wakecup успел продлить сеанс.</string>
+	<key>Wakecup could not confirm the extension and stopped the session.</key>
+	<string>Не удалось подтвердить продление. Wakecup завершил сеанс.</string>
 	<key>Display backlight</key>
 	<string>Подсветка экрана</string>
 	<key>May turn off</key>
@@ -1090,5 +1092,49 @@ Wakecup не меняет таймеры сна, выключения экран
 	<string>Не удалось проверить обновление до версии %@.</string>
 	<key>The repository or a public release has not been published yet.</key>
 	<string>Публичных релизов пока нет.</string>
+	<key>Restore normal sleep first.</key>
+	<string>Сначала восстановите обычный режим сна.</string>
+	<key>Check again</key>
+	<string>Проверить ещё раз</string>
+	<key>Sleep status</key>
+	<string>Что мешает Mac уснуть</string>
+	<key>System-wide sleep prevention is on.</key>
+	<string>В системе включён общий запрет сна.</string>
+	<key>System-wide sleep prevention is off.</key>
+	<string>Общий запрет сна выключен.</string>
+	<key>Could not check the system sleep setting.</key>
+	<string>Не удалось проверить общий запрет сна.</string>
+	<key>Wakecup is preventing idle sleep.</key>
+	<string>Wakecup не даёт Mac уснуть при бездействии.</string>
+	<key>Wakecup is not preventing idle sleep.</key>
+	<string>Wakecup не препятствует сну при бездействии.</string>
+	<key>No other processes are requesting that the Mac stay awake.</key>
+	<string>Другие процессы не запрашивают запрет сна.</string>
+	<key>Other processes preventing sleep</key>
+	<string>Другие процессы, которые препятствуют сну</string>
+	<key>Could not check which processes are preventing sleep.</key>
+	<string>Не удалось определить, какие процессы мешают сну.</string>
+	<key>Checking sleep status…</key>
+	<string>Проверяем, что мешает сну…</string>
+	<key>Time remaining in menu bar</key>
+	<string>Остаток времени в строке меню</string>
+	<key>Compact (%@)</key>
+	<string>Кратко (%@)</string>
+	<key>Full (%@)</key>
+	<string>Полностью (%@)</string>
+	<key>Remind me before the session ends</key>
+	<string>Напомнить до конца сеанса</string>
+	<key>Off</key>
+	<string>Выключено</string>
+	<key>%d min</key>
+	<string>%d мин</string>
+	<key>Allow notifications in macOS…</key>
+	<string>Разрешить уведомления в macOS…</string>
+	<key>Extend by 1 hour</key>
+	<string>Продлить на 1 час</string>
+	<key>Your Wakecup session is ending soon</key>
+	<string>Сеанс Wakecup скоро завершится</string>
+	<key>Your Mac can sleep again when the timer ends.</key>
+	<string>Когда таймер истечёт, Wakecup перестанет удерживать Mac от сна.</string>
 </dict>
 </plist>

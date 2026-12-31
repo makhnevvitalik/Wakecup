@@ -8,6 +8,18 @@ import IOKit.pwr_mgt
         catch { fputs("FAIL: \(error.localizedDescription)\n", stderr); exit(1) }
     }
     static func run() throws {
+        func row(_ type: String, _ level: Int = 255) -> [String: Any] {
+            [kIOPMAssertionTypeKey: type, kIOPMAssertionLevelKey: level]
+        }
+        let blockers = SleepDiagnosticsReader.classify([
+            11: [row(kIOPMAssertionTypePreventUserIdleSystemSleep)],
+            12: [row(kIOPMAssertionTypePreventSystemSleep)],
+            13: [row(kIOPMAssertionTypePreventUserIdleDisplaySleep)],
+            14: [row(kIOPMAssertionTypePreventSystemSleep, 0)],
+            15: [row(kIOPMAssertionTypePreventUserIdleSystemSleep)]
+        ], currentPID: 11) { $0 == 12 || $0 == 15 ? "Editor" : "Unexpected" }
+        try expect(blockers.wakecup && blockers.others == ["Editor"],
+                   "Only active sleep assertions count, with Wakecup separate and duplicate names merged")
         var nextID: IOPMAssertionID = 1
         var live = Set<IOPMAssertionID>()
         var released: [IOPMAssertionID] = []

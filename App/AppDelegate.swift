@@ -7,7 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = SessionModel()
     private lazy var automation = AutomationController(model: model)
     private var menuPanel: MenuPanelController!
-    private let sleepHelp = SleepHelpWindowController()
+    private let sleepHelp = SleepHelpWindowController(read: SleepDiagnosticsReader.read)
     private let mcpSetup = MCPSetupWindowController()
     private let updates = UpdateChecker()
     private lazy var installation = UpdateInstallation(model: model,
@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openDiskImage: { NSWorkspace.shared.open($0) })
     private lazy var about = AboutWindowController(updates: updates, installer: installation)
     var status: NSStatusItem!
+    private lazy var reminders = ReminderNotifications()
     private let statusBadge = StatusBadge()
     private var statusIconObservation: AnyCancellable?
     private var languageObservation: AnyCancellable?
@@ -75,6 +76,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }, helperInteraction: helperInteraction,
             isMCPEnabled: { [weak self] in self?.automation.mcpEnabled ?? false },
             setMCPEnabled: { [weak self] enabled in self?.automation.mcpEnabled = enabled })
+        reminders.onAction = { [weak self] id in
+            guard let self else { return }
+            if let id, self.model.extendFromReminder(id) { return }
+            self.show()
+        }
+        model.timerPreferences.authorize = { [weak self] in await self?.reminders.authorize() ?? false }
+        model.timerPreferences.notificationPermission = { [weak self] in
+            await self?.reminders.notificationPermission() ?? .notDetermined
+        }
+        model.timerPreferences.openNotificationSettings = ReminderNotifications.openSettings
+        model.onReminderEvent = { [reminders, weak model] event in
+            reminders.handle(event) { [weak model] id, accepted in
+                model?.completeReminderSubmission(id, accepted: accepted) ?? false
+            }
+        }
+        model.timerPreferences.formatDidChange = { [weak self] in self?.updateStatus() }
         model.statusDidChange = { [weak self] in self?.updateStatus() }
         model.showRequested = { [weak self] in self?.showSessionFeedback() }
         updateStatus()
@@ -105,12 +122,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         let running = model.statusPhase == .active || model.isRestarting
-        status?.length = running && model.showRemaining ? NSStatusItem.variableLength : NSStatusItem.squareLength
-        if running, model.showRemaining {
-            if let seconds = model.remaining {
-                status?.button?.title = seconds >= 3600 ? " " + localizedFormat("%dh", Int(ceil(Double(seconds) / 3600))) : " " + localizedFormat("%dm", max(1, Int(ceil(Double(seconds) / 60))))
-            } else { status?.button?.title = " ∞" }
-        } else { status?.button?.title = "" }
+        let title = running ? model.timerPreferences.format.title(seconds: model.remaining) : ""
+        status?.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        status?.button?.title = title.isEmpty ? "" : " " + title
         updateStatusIcon(hasUpdate: updates.availableRelease != nil,
                          helperNeedsUpdate: model.helperStatus.updateRequired)
     }

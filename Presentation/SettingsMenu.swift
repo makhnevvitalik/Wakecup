@@ -38,6 +38,11 @@ struct SettingsMenu: NSViewRepresentable {
         private var model: SessionModel { settings.model }
         private var helperInteraction: HelperInteraction { settings.helperInteraction }
         private let remainingItem = NSMenuItem()
+        private let reminderItem = NSMenuItem()
+        private let remainingMenu = NSMenu()
+        private let reminderMenu = NSMenu()
+        private let reminderWarning = NSMenuItem()
+        private var permissionCheck: Task<Void, Never>?
         private let loginItem = NSMenuItem()
         private let menuBarItem = NSMenuItem()
         private let mcpItem = NSMenuItem(title: "MCP", action: nil, keyEquivalent: "")
@@ -76,7 +81,23 @@ struct SettingsMenu: NSViewRepresentable {
             title.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: AppStyle.Icon.settingsPointSize, weight: .regular))
             menu.addItem(title)
-            remainingItem.action = #selector(toggleRemaining)
+            remainingMenu.font = menu.font
+            reminderMenu.font = menu.font
+            remainingItem.submenu = remainingMenu
+            reminderItem.submenu = reminderMenu
+            reminderWarning.target = self
+            reminderWarning.action = #selector(openNotificationSettings)
+            reminderWarning.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+            for format in RemainingTimeFormat.allCases {
+                let item = remainingMenu.addItem(withTitle: "", action: #selector(selectFormat(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = format.rawValue
+            }
+            for minutes in TimerPreferences.reminderChoices {
+                let item = reminderMenu.addItem(withTitle: "", action: #selector(selectReminder(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = minutes
+            }
             loginItem.action = #selector(toggleLogin)
             menuBarItem.action = #selector(toggleMenuBar)
             mcpMenu.font = menu.font
@@ -89,7 +110,7 @@ struct SettingsMenu: NSViewRepresentable {
             mcpItem.submenu = mcpMenu
             aboutItem.action = #selector(openAbout)
             quitItem.action = #selector(quit)
-            for item in [remainingItem, loginItem, menuBarItem, aboutItem, quitItem] { item.target = self }
+            for item in [loginItem, menuBarItem, aboutItem, quitItem] { item.target = self }
             for language in AppLanguage.allCases {
                 let item = NSMenuItem(title: language.displayName, action: #selector(selectLanguage(_:)), keyEquivalent: "")
                 item.target = self
@@ -97,7 +118,7 @@ struct SettingsMenu: NSViewRepresentable {
                 languageMenu.addItem(item)
             }
             languageItem.submenu = languageMenu
-            for item in [languageItem, loginItem, menuBarItem, remainingItem, helperItem, mcpItem, .separator(), aboutItem, quitItem] {
+            for item in [languageItem, loginItem, menuBarItem, remainingItem, reminderItem, helperItem, mcpItem, .separator(), aboutItem, quitItem] {
                 menu.addItem(item)
             }
             refresh()
@@ -105,8 +126,22 @@ struct SettingsMenu: NSViewRepresentable {
         }
         func refresh() {
             let helper = model.helperStatus
-            remainingItem.title = localized("Show remaining time in menu bar")
-            remainingItem.state = model.showRemaining ? .on : .off
+            let preferences = model.timerPreferences
+            remainingItem.title = localized("Time remaining in menu bar")
+            for (item, format) in zip(remainingMenu.items, RemainingTimeFormat.allCases) {
+                let example = format.title(seconds: 3660)
+                switch format {
+                case .compact: item.title = localizedFormat("Compact (%@)", example)
+                case .full: item.title = localizedFormat("Full (%@)", example)
+                }
+                item.state = preferences.format == format ? .on : .off
+            }
+            reminderItem.title = localized("Remind me before the session ends")
+            reminderWarning.title = localized("Allow notifications in macOS…")
+            for item in reminderMenu.items where item !== reminderWarning {
+                item.title = item.tag == 0 ? localized("Off") : localizedFormat("%d min", item.tag)
+                item.state = item.tag == preferences.reminderMinutes ? .on : .off
+            }
             loginItem.title = localized(model.loginNeedsApproval ? "Allow login item in macOS…" : "Open at Login")
             loginItem.state = model.loginEnabled ? .on : .off
             menuBarItem.title = localized("Show in Menu Bar")
@@ -133,13 +168,51 @@ struct SettingsMenu: NSViewRepresentable {
                 item.state = item.representedObject as? String == AppLocalization.shared.language.rawValue ? .on : .off
             }
         }
-        func menuWillOpen(_ menu: NSMenu) { model.refreshLoginState(); model.refreshHelperStatus(); refresh() }
+        func menuWillOpen(_ menu: NSMenu) {
+            model.refreshLoginState()
+            model.refreshHelperStatus()
+            refresh()
+            checkNotificationPermission()
+        }
+
+        private func checkNotificationPermission() {
+            permissionCheck?.cancel()
+            permissionCheck = Task { @MainActor [weak self, preferences = model.timerPreferences] in
+                let denied = await preferences.notificationPermission() == .denied
+                guard let self, !Task.isCancelled else { return }
+                if denied && reminderWarning.menu == nil {
+                    reminderMenu.addItem(reminderWarning)
+                } else if !denied && reminderWarning.menu != nil {
+                    reminderMenu.removeItem(reminderWarning)
+                }
+            }
+        }
         @objc private func selectPasswordMode() { model.setHelperMode(false) }
         @objc private func selectHelperMode() { model.setHelperMode(true) }
         @objc private func installHelper() { helperInteraction.changeInstallation(for: model, remove: false) }
         @objc private func removeHelper() { helperInteraction.changeInstallation(for: model, remove: true) }
         @objc private func explainHelper() { helperInteraction.showExplanation() }
-        @objc private func toggleRemaining() { model.showRemaining.toggle() }
+        @objc private func selectFormat(_ sender: NSMenuItem) {
+            guard let raw = sender.representedObject as? String, let format = RemainingTimeFormat(rawValue: raw) else { return }
+            model.timerPreferences.format = format
+            refresh()
+        }
+
+        @objc private func selectReminder(_ sender: NSMenuItem) {
+            let minutes = sender.tag
+            let preferences = model.timerPreferences
+            Task { @MainActor [weak self] in
+                if await preferences.setReminder(minutes: minutes) {
+                    self?.refresh()
+                } else {
+                    self?.checkNotificationPermission()
+                }
+            }
+        }
+
+        @MainActor @objc private func openNotificationSettings() {
+            model.timerPreferences.openNotificationSettings()
+        }
         @objc private func toggleMCP() { settings.setMCPEnabled(!settings.isMCPEnabled()); refresh() }
         @objc private func openMCPSetup() { settings.showMCPSetup() }
         @objc private func toggleLogin() { model.toggleLogin() }
