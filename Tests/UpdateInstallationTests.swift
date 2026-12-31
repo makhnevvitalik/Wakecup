@@ -13,16 +13,19 @@ struct UpdateInstallationTests {
         defer { defaults.removePersistentDomain(forName: defaultsName) }
         let helper = PrivilegedHelperController(defaults: defaults, inspectInstallation: { .init(state: .missing) })
         let model = helperTestModel(defaults: defaults, helper: helper)
-        let downloadFolder = root.appendingPathComponent("Prepared")
-        let image = UpdateDownload.DiskImage(url: downloadFolder.appendingPathComponent("Wakecup.dmg"),
-                                             directory: downloadFolder)
+        let target = UpdatePackage.Identity(version: "2.0.0", build: 27)
+        func download() throws -> UpdateDownload.DiskImage {
+            let file = root.appendingPathComponent(UUID().uuidString)
+            try Data([0]).write(to: file)
+            let asset = UpdatePackage.Asset(bytes: 1, sha256: try UpdatePackage.digest(file, expectedBytes: 1))
+            let receipt = try UpdateImageCleanup.Receipt(file: file, asset: asset)
+            return try UpdateDownload.DiskImage(moving: file, target: target, receipt: receipt, temporaryDirectory: root)
+        }
+        var image = try download()
+        let firstImage = image
         var openSucceeds = false
         var opened: [URL] = []
-        let installer = UpdateInstallation(model: model, prepare: { _ in
-            try FileManager.default.createDirectory(at: downloadFolder, withIntermediateDirectories: false)
-            try Data([0]).write(to: image.url)
-            return image
-        }, openDiskImage: { url in
+        let installer = UpdateInstallation(model: model, prepare: { _ in image }, openDiskImage: { url in
             opened.append(url)
             return openSucceeds
         })
@@ -30,7 +33,7 @@ struct UpdateInstallationTests {
         var quitAfterOpen = false
         model.quitRequested = { [weak model, weak installer] in
             quitRequests += 1
-            quitAfterOpen = opened == [image.url, image.url] && model?.installingUpdate == false
+            quitAfterOpen = opened == [firstImage.url, image.url] && model?.installingUpdate == false
                 && installer?.cancelPreparationForQuit(then: {}) == false
                 && FileManager.default.fileExists(atPath: image.url.path)
         }
@@ -43,12 +46,13 @@ struct UpdateInstallationTests {
         try expect(installer.state == .failed(.init(releaseTag: release.tag, reason: .openDiskImage)) && opened == [image.url],
                    "The first action opens the prepared DMG and reports an open failure")
         try expect(quitRequests == 0, "Wakecup must stay running if macOS refuses to open the DMG")
-        try expect(!FileManager.default.fileExists(atPath: downloadFolder.path),
+        try expect(!FileManager.default.fileExists(atPath: firstImage.directory.path),
                    "An image that could not open must not leave a duplicate download")
         installer.clearFailure()
         try expect(installer.state == .idle, "Clearing the failure returns the installer to idle")
 
         openSucceeds = true
+        image = try download()
         installer.install(release)
         try await waitUntil { !model.installingUpdate }
         try expect(quitRequests == 1 && quitAfterOpen,
@@ -62,7 +66,7 @@ struct UpdateInstallationTests {
         invalidInstaller.install(release)
         try await waitUntil { !model.installingUpdate }
         try expect(invalidInstaller.state == .failed(.init(releaseTag: release.tag, reason: .verification))
-                   && opened == [image.url, image.url],
+                   && opened == [firstImage.url, image.url],
                    "A rejected image reports a verification error before it can open")
         try expect(quitRequests == 1, "Wakecup must stay running when verification fails")
 
@@ -72,13 +76,10 @@ struct UpdateInstallationTests {
         interruptedInstaller.install(release)
         try await waitUntil { !model.installingUpdate }
         try expect(interruptedInstaller.state == .failed(.init(releaseTag: release.tag, reason: .download))
-                   && opened == [image.url, image.url] && quitRequests == 1,
+                   && opened == [firstImage.url, image.url] && quitRequests == 1,
                    "A failed download records the attempted version and keeps Wakecup running")
 
-        let lateFolder = root.appendingPathComponent("LateDownload")
-        try FileManager.default.createDirectory(at: lateFolder, withIntermediateDirectories: false)
-        let lateImage = UpdateDownload.DiskImage(url: lateFolder.appendingPathComponent("Wakecup.dmg"), directory: lateFolder)
-        try Data([0]).write(to: lateImage.url)
+        let lateImage = try download()
         var finishDownload: CheckedContinuation<UpdateDownload.DiskImage, Never>?
         var lateOpens = 0
         let cancelledInstaller = UpdateInstallation(model: model, prepare: { _ in
@@ -93,7 +94,7 @@ struct UpdateInstallationTests {
         finishDownload?.resume(returning: lateImage)
         try await waitUntil { downloadCancelled }
         try expect(lateOpens == 0 && quitRequests == 1 && !model.installingUpdate
-                   && !FileManager.default.fileExists(atPath: lateFolder.path)
+                   && !FileManager.default.fileExists(atPath: lateImage.directory.path)
                    && FileManager.default.fileExists(atPath: image.url.path),
                    "Cancellation discards only the late download and never opens it")
         try expect(cancelledInstaller.state == .idle, "Cancellation clears the active attempt without a failure")

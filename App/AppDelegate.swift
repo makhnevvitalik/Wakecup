@@ -111,6 +111,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateStatus() }
         updates.startAutomaticChecks()
+        Task.detached(priority: .utility) {
+            guard let installed = UpdatePackage.Identity(bundle: .main),
+                  UpdateImageCleanup.isInstalled(at: Bundle.main.bundleURL) else { return }
+            UpdateImageCleanup.run(installed: installed)
+        }
         if !launchedAtLogin, !CommandLine.arguments.contains("--automation-launch") { show() }
     }
 

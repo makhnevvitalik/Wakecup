@@ -6,15 +6,45 @@ enum UpdateDownload {
     struct DiskImage: Sendable {
         let url: URL
         let directory: URL
+        private let receipt: UpdateImageCleanup.Receipt
 
-        func open(using openImage: (URL) -> Bool) throws {
+        init(moving file: URL, target: UpdatePackage.Identity, receipt: UpdateImageCleanup.Receipt,
+             temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws {
+            guard receipt.matches(file) else { throw UpdatePackage.Failure.invalidPackage }
+            self.receipt = receipt
+            directory = try UpdateImageCleanup.makeDirectory(for: target, in: temporaryDirectory)
+            url = directory.appendingPathComponent(UpdatePackage.diskImageName(version: target.version))
             do {
-                try Task.checkCancellation()
-                guard openImage(url) else { throw UpdatePackage.Failure.launch }
+                try FileManager.default.moveItem(at: file, to: url)
             } catch {
-                try? FileManager.default.removeItem(at: directory)
+                // A failed move does not give us ownership of anything at the destination.
+                removeEmptyDirectories()
                 throw error
             }
+        }
+
+        @MainActor func open(using openImage: (URL) -> Bool) async throws {
+            do {
+                try Task.checkCancellation()
+                try await Task.detached(priority: .utility) { try receipt.verify(url) }.value
+                try Task.checkCancellation()
+                guard receipt.matches(url) else { throw UpdatePackage.Failure.invalidPackage }
+                guard openImage(url) else { throw UpdatePackage.Failure.launch }
+                receipt.save(in: directory)
+            } catch {
+                await Task.detached(priority: .utility) { discard() }.value
+                throw error
+            }
+        }
+
+        fileprivate func discard() {
+            try? receipt.removeIfVerified(url)
+            removeEmptyDirectories()
+        }
+
+        private func removeEmptyDirectories() {
+            rmdir(directory.path)
+            rmdir(directory.deletingLastPathComponent().path)
         }
     }
 
@@ -48,19 +78,24 @@ enum UpdateDownload {
     private static func diskImage(for package: UpdatePackage, using session: URLSession) async throws -> DiskImage {
         let name = UpdatePackage.diskImageName(version: package.version)
         let source = UpdatePackage.assetURL(tag: package.releaseTag, name: name)
-        let file = try await asset(package.dmg, at: source, using: session)
-        defer { try? FileManager.default.removeItem(at: file) }
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Wakecup-\(package.version)-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
-                                                attributes: [.posixPermissions: 0o700])
-        let image = folder.appendingPathComponent(name)
+        let (file, response) = try await session.download(from: source, delegate: DownloadLimit(package.dmg.bytes))
+        let receipt = try UpdateImageCleanup.Receipt(file: file, asset: package.dmg)
+        let image: DiskImage
         do {
-            try FileManager.default.moveItem(at: file, to: image)
-            try quarantine(image, source: source)
-            return DiskImage(url: image, directory: folder)
+            try validate(response)
+            try package.dmg.verify(file)
+            image = try DiskImage(moving: file, target: .init(version: package.version, build: package.build),
+                                  receipt: receipt)
         } catch {
-            try? FileManager.default.removeItem(at: folder)
+            // This may be an invalid HTTP body. Only discard the original URLSession temp file.
+            if receipt.matches(file) { unlink(file.path) }
+            throw error
+        }
+        do {
+            try quarantine(image.url, source: source)
+            return image
+        } catch {
+            image.discard()
             throw error
         }
     }
@@ -78,19 +113,6 @@ enum UpdateDownload {
         try file.setResourceValues(values)
         guard try file.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties != nil else {
             throw UpdatePackage.Failure.invalidPackage
-        }
-    }
-
-    private static func asset(_ asset: UpdatePackage.Asset, at source: URL,
-                              using session: URLSession) async throws -> URL {
-        let (file, response) = try await session.download(from: source, delegate: DownloadLimit(asset.bytes))
-        do {
-            try validate(response)
-            try asset.verify(file)
-            return file
-        } catch {
-            try? FileManager.default.removeItem(at: file)
-            throw error
         }
     }
 

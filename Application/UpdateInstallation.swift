@@ -83,7 +83,7 @@ final class UpdateInstallation: UpdateInstallationActions {
                 }
                 try Task.checkCancellation()
                 let image = try await prepare(release)
-                try image.open(using: openDiskImage)
+                try await image.open(using: openDiskImage)
             } catch {
                 guard !Task.isCancelled else { return }
                 let reason: UpdateInstallationFailure.Reason

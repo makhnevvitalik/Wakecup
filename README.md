@@ -107,6 +107,8 @@ Open **Mac won’t sleep with Wakecup off?** to check the system-wide sleep sett
 
 Finish the current session, then click **Download and Install…** in **About Wakecup**. Wakecup verifies the disk image, opens it in Finder, and quits. Drag the new version onto **Applications**, then double-click **Open Wakecup**. If macOS says it can’t verify the app, click **Done** if shown, then use **Open Security** to open **Privacy & Security**. For a DMG you download manually, choose **Quit Wakecup** in the gear menu before replacing the app. The steps are also in **Installation — Установка** in the image.
 
+For updates downloaded through Wakecup 1.2.6 or later, the updated app ejects the disk image and deletes the temporary DMG when you launch it from **Applications**. If the image is in use, Wakecup tries again on the next launch. Images you download yourself are left untouched.
+
 ### CLI and MCP
 
 The command line and MCP both control the Wakecup timer shown in the menu bar. Open Wakecup, or start it in the background with the CLI's `start` command.
@@ -248,6 +250,8 @@ Wakecup требует **macOS 14 или новее**.
 В справке **«Wakecup выключен, а Mac не засыпает?»** видны состояние общего запрета сна и процессы, которые запрашивают запрет сна у macOS. Кнопка **«Проверить ещё раз»** обновляет данные. Проверка не меняет настройки.
 
 Завершите сеанс и нажмите **«Скачать и установить…»** в окне **«О приложении Wakecup»**. Wakecup проверит образ, откроет его в Finder и завершит работу. Перетащите новую версию на **«Applications»** и дважды нажмите **«Open Wakecup»**. Если macOS сообщает, что не может проверить приложение, нажмите **«Готово»**, если эта кнопка есть. Ярлык **«Open Security»** откроет **«Конфиденциальность и безопасность»**. Если скачали DMG вручную и Wakecup ещё запущен, перед заменой выберите **«Завершить Wakecup»** в меню с шестерёнкой. Шаги установки также описаны в файле **«Installation — Установка»** в образе.
+
+Если вы скачали обновление через Wakecup 1.2.6 или новее, при запуске новой версии из папки **«Программы»** приложение извлечёт образ и удалит временный DMG-файл. Если образ занят, Wakecup повторит попытку при следующем запуске. Образы, которые вы скачали самостоятельно, останутся без изменений.
 
 ### CLI и MCP
 

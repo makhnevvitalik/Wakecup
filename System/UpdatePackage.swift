@@ -28,7 +28,7 @@ struct UpdatePackage: Decodable {
         }
     }
 
-    struct Asset: Decodable {
+    struct Asset: Codable {
         let bytes: Int64
         let sha256: String
 
